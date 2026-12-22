@@ -3,7 +3,7 @@
  * Reduces token usage by summarizing old chat history
  */
 
-exports.summarizeHistory = (history, maxLength = 1500) => {
+export const summarizeHistory = (history, maxLength = 1500) => {
   if (!history || history.length <= maxLength) return history;
   
   const lines = history.split('\n').filter(l => l.trim());
@@ -29,7 +29,7 @@ exports.summarizeHistory = (history, maxLength = 1500) => {
  * Build chat context for API call
  * Keeps token usage under 6000 (Groq limit)
  */
-exports.buildChatContext = (history, dataset, personalData, prompt) => {
+export const buildChatContext = (history, dataset, personalData, prompt) => {
   // Count approximate tokens (rough estimate: 1 token ≈ 4 chars)
   const promptTokens = Math.ceil(prompt.length / 4);
   const datasetTokens = Math.ceil((dataset || '').length / 4);
@@ -47,13 +47,13 @@ exports.buildChatContext = (history, dataset, personalData, prompt) => {
   }
   
   // Otherwise return summarized history
-  return exports.summarizeHistory(history, 3000);
+  return summarizeHistory(history, 3000);
 };
 
 /**
  * Clear all user data including localStorage
  */
-exports.clearAllData = () => {
+export const clearAllData = () => {
   if (typeof localStorage !== 'undefined') {
     localStorage.removeItem('astra_chats_v2');
     localStorage.removeItem('astra_liked_messages');
@@ -63,4 +63,11 @@ exports.clearAllData = () => {
     localStorage.removeItem('astra_last_chat');
   }
   return { cleared: true };
+};
+
+export const handler = async () => {
+  return {
+    statusCode: 200,
+    body: JSON.stringify({ message: 'History middleware initialized' })
+  };
 };

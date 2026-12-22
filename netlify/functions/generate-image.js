@@ -9,7 +9,7 @@
  * All secrets are hidden - never exposed to browser
  */
 
-exports.handler = async (event, context) => {
+export const handler = async (event, context) => {
   // Only allow POST requests
   if (event.httpMethod !== 'POST') {
     return {

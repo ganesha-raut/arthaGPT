@@ -164,7 +164,7 @@ async function scrapeYahooImages(query) {
   }
 }
 
-exports.handler = async (event, context) => {
+export const handler = async (event, context) => {
   const query = event.queryStringParameters.q || (event.body ? JSON.parse(event.body).q : "");
 
   if (!query) {

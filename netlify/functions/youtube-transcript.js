@@ -1,4 +1,4 @@
-exports.handler = async (event, context) => {
+export const handler = async (event, context) => {
   const videoId = event.queryStringParameters.v || (event.body ? JSON.parse(event.body).v : "");
   if (!videoId) {
     return {

@@ -5,7 +5,7 @@
  */
 
 // ─── CONVERT JSON TO TOON ─────────────────────────────────
-exports.jsonToToon = (data, arrayName = 'data') => {
+export const jsonToToon = (data, arrayName = 'data') => {
   if (!data) return '';
   
   // Array of objects
@@ -35,7 +35,7 @@ exports.jsonToToon = (data, arrayName = 'data') => {
 };
 
 // ─── CONVERT TOON TO JSON ─────────────────────────────────
-exports.toonToJson = (toon) => {
+export const toonToJson = (toon) => {
   if (!toon || typeof toon !== 'string') return {};
   
   // Array format: users[2]{id,name}: ...
@@ -64,13 +64,20 @@ exports.toonToJson = (toon) => {
 };
 
 // ─── STORE IN TOON FORMAT ─────────────────────────────────
-exports.storeToon = (key, data) => {
-  const toonData = exports.jsonToToon(data);
+export const storeToon = (key, data) => {
+  const toonData = jsonToToon(data);
   localStorage.setItem(key, toonData);
 };
 
 // ─── RETRIEVE FROM TOON FORMAT ─────────────────────────────
-exports.retrieveToon = (key) => {
+export const retrieveToon = (key) => {
   const toonData = localStorage.getItem(key);
-  return exports.toonToJson(toonData);
+  return toonToJson(toonData);
+};
+
+export const handler = async () => {
+  return {
+    statusCode: 200,
+    body: JSON.stringify({ message: 'TOON utilities initialized' })
+  };
 };
