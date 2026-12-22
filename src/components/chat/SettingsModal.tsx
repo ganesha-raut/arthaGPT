@@ -1,8 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { X, Trash2, ShieldAlert, Cpu, User, Database, Settings } from 'lucide-react';
+import { X, Trash2, ShieldAlert, Cpu, User, Settings } from 'lucide-react';
 import { useChatStore } from '../../store/chatStore';
 import { db } from '../../database/db';
-import { useLiveQuery } from 'dexie-react-hooks';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -26,9 +25,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
   const [localTemp, setLocalTemp] = useState(temperature);
   const [localModel, setLocalModel] = useState(activeModel);
 
-  // Read memories dynamically
-  const memories = useLiveQuery(() => db.memory.toArray());
-
   useEffect(() => {
     if (isOpen) {
       setLocalSystemPrompt(systemPrompt);
@@ -48,10 +44,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
     await updateSetting('temperature', localTemp);
     await updateSetting('activeModel', localModel);
     onClose();
-  };
-
-  const handleDeleteMemory = async (id: string) => {
-    await db.memory.delete(id);
   };
 
   const handleClearDatabase = async () => {
@@ -113,7 +105,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
             <h3 className="text-base font-bold text-zinc-100 capitalize">
               {activeTab === 'model' && 'AI Model Configurations'}
               {activeTab === 'profile' && 'User Biography & Custom Persona'}
-              {activeTab === 'memory' && 'Agentic Local Memory Engine'}
               {activeTab === 'system' && 'Developer & System Configs'}
             </h3>
             <button onClick={onClose} className="p-1 rounded-lg hover:bg-zinc-800 text-zinc-400 hover:text-zinc-200 cursor-pointer">

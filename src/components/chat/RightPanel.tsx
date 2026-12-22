@@ -16,7 +16,6 @@ export const RightPanel: React.FC<RightPanelProps> = ({ onClose }) => {
   const { 
     activeChatId, 
     activeModel, 
-    systemPrompt, 
     temperature, 
     pinnedInstructions,
     userBio 
