@@ -87,7 +87,7 @@ CRITICAL RULES:
         "Authorization": `Bearer ${API_KEY}`
       },
       body: JSON.stringify({
-        model: "llama-3.1-8b-instant",  // Changed from llama-3.3-70b - more stable
+        model: "gpt-oss-120b",  // Changed from llama-3.3-70b - more stable
         messages: messages,
         temperature: 0.7,
         max_tokens: 4096
