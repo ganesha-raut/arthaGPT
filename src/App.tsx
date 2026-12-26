@@ -1,3 +1,4 @@
+import {runAgent} from './os/agent';
 import { useState, useEffect } from 'react';
 import { Sidebar } from './components/sidebar/Sidebar';
 import { ChatArea } from './components/chat/ChatArea';
@@ -259,29 +260,9 @@ export default function App() {
     try {
       const context = await buildContext(chatId, promptWithSearch, effectiveSystemPrompt, userBio, pinnedInstructions, currentId, userPrompt);
 
-      let fullResponseText = '';
-
-      const response = await fetch('/.netlify/functions/chat', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          model: activeModel,
-          messages: context.messages,
-          temperature,
-          max_tokens: 4096,
-          stream: false
-        }),
-        signal: controller.signal
-      });
-
-      if (!response.ok) throw new Error(`Groq status: ${response.status}`);
-      const data = await response.json();
-      fullResponseText = data.choices?.[0]?.message?.content || '';
-      if (!fullResponseText) throw new Error('Empty response from server')
-
-      const cleanedText = await processMemoryMarkers(fullResponseText, userPrompt, context.enabled);
+      const {answer,trace} = await runAgent(context,activeModel,temperature,controller.signal,
+        content=>db.messages.update(assistantMessageId,{content}))
+      const cleanedText = trace.length ? answer : await processMemoryMarkers(answer,userPrompt,context.enabled);
 
       const generationTime = Date.now() - startTime;
       const tokenCount = estimateTokens(cleanedText);
@@ -320,13 +301,13 @@ export default function App() {
         status: 'success',
         generationTime,
         tokenCount,
-        metadata: { sources },
+        metadata: { sources,trace },
         updatedAt: Date.now()
       });
 
       // Check for image generation trigger (excluding markdown code blocks to avoid false triggers)
       const textWithoutCode = cleanedText.replace(/```[\s\S]*?```/g, '');
-      if (textWithoutCode.includes('GENERATE_IMAGE:')) {
+      if (!trace.length && textWithoutCode.includes('GENERATE_IMAGE:')) {
         const imageMatch = textWithoutCode.match(/GENERATE_IMAGE:\s*(.+)$/m);
         if (imageMatch?.[1]) {
           triggerImageGeneration(chatId, imageMatch[1].trim());
@@ -339,7 +320,7 @@ export default function App() {
       await db.messages.update(assistantMessageId, {
         content: isAborted
           ? (existingMsg?.content || 'Generation cancelled.')
-          : `❌ Failed to get a response. Please check your API key or internet connection.\n\n*Error: ${err.message}*`,
+          : `${existingMsg?.content || ''}\nTask interrupted. Check completed steps before retrying.\n\n*Error: ${err.message}*`,
         status: isAborted ? 'success' : 'failed',
         updatedAt: Date.now()
       });
@@ -381,7 +362,7 @@ export default function App() {
     }
 
     // For explicit image prompts, generate directly in chat so result appears in the same conversation flow.
-    if (isDirectImagePrompt) {
+    if (isDirectImagePrompt && !/file|repo|folder|code|project|\.(js|ts|css|html|md)\b/i.test(content)) {
       await triggerImageGeneration(activeChatId, content);
       return;
     }

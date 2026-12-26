@@ -2,9 +2,17 @@ import { unzipSync, zipSync } from "fflate";
 export type Root = FileSystemDirectoryHandle;
 export const picker = (window as any).showDirectoryPicker;
 export async function localRoot() {
-  return (await navigator.storage.getDirectory()).getDirectoryHandle("Astra", {
+  const root = await (
+    await navigator.storage.getDirectory()
+  ).getDirectoryHandle("Astra", {
     create: true,
   });
+  await Promise.all(
+    "Desktop Documents Projects GitHub Skills Tools Memory Downloads System"
+      .split(" ")
+      .map((name) => root.getDirectoryHandle(name, { create: true })),
+  );
+  return root;
 }
 export function parts(path: string) {
   const names = path.split("/");

@@ -314,6 +314,7 @@ const netlifyFunctionEmulator = () => ({
 
 // https://vite.dev/config/
 export default defineConfig({
+  resolve: { alias: { "node:zlib": new URL('./src/os/compression.ts', import.meta.url).pathname } },
   envPrefix: "VITE_PUBLIC_",
   server: { allowedHosts: process.env.__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS ? [process.env.__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS] : [] },
   plugins: [react(), tailwindcss(), netlifyFunctionEmulator()],

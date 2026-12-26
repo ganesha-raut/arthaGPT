@@ -1,4 +1,5 @@
-import { useEffect, useState, useRef } from "react";
+import { selectRoot } from "./agent";
+import { useEffect, useState } from "react";
 import {
   Folder,
   FileText,
@@ -8,7 +9,6 @@ import {
   FolderPlus,
   FilePlus,
   Trash2,
-  ChevronRight,
   HardDrive,
   FolderOpen,
   Archive,
@@ -30,12 +30,10 @@ import {
 export function Workspace({
   tab,
   ask,
-  setTab,
   setLabel,
 }: {
   tab: string;
   ask: (s: string) => void;
-  setTab: (s: string) => void;
   setLabel: (s: string) => void;
 }) {
   const [root, setRoot] = useState<Root>(),
@@ -45,13 +43,7 @@ export function Workspace({
     [draft, edit] = useState(""),
     [original, saved] = useState("");
   const [busy, wait] = useState(false),
-    [note, notify] = useState(""),
-    [repo, setRepo] = useState("");
-  const [log, print] = useState(
-      "Astra shell · workspace commands only\nType help for commands.",
-    ),
-    [cmd, type] = useState("");
-  const out = useRef<HTMLPreElement>(null);
+    [note, notify] = useState("");
   const path = (s: string) => (cwd ? cwd + "/" + s : s);
   const up = cwd.split("/").slice(0, -1).join("/");
   const discard = () => draft === original || confirm("Discard unsaved edits?");
@@ -69,6 +61,7 @@ export function Workspace({
   }
   async function browse(dir: string, r = root!) {
     const rows = await list(r, dir);
+    selectRoot(r);
     setRoot(r);
     cd(dir);
     setItems(rows);
@@ -81,48 +74,13 @@ export function Workspace({
     run(async () => browse("", await localRoot()));
   }, []);
   useEffect(() => {
-    if (out.current) out.current.scrollTop = out.current.scrollHeight;
-  }, [log, tab]);
+    if (tab === "Files" && root && !file) run(() => browse(cwd));
+  }, [tab]);
   async function show(name: string) {
     const t = await textFile(await read(root!, path(name)));
     open(name);
     edit(t);
     saved(t);
-  }
-  async function command() {
-    const line = cmd.trim(),
-      op = line.split(" ")[0],
-      arg = line.slice(op.length).trim();
-    type("");
-    if (op === "clear") {
-      print("");
-      return;
-    }
-    let result = "";
-    if (op === "help")
-      result =
-        "ls · pwd · cd folder · cd .. · mkdir folder · cat file · touch file · open file · ask question · clear";
-    else if (op === "pwd") result = "/" + root!.name + "/" + cwd;
-    else if (op === "ls")
-      result = (await list(root!, cwd))
-        .map((i) => i.name + (i.kind === "directory" ? "/" : ""))
-        .join("\n");
-    else if (op === "cat")
-      result = await textFile(await read(root!, path(arg)));
-    else if (op === "ask" && arg) ask(arg);
-    else if (!discard()) return;
-    else if (op === "cd")
-      await browse(arg === ".." ? up : arg ? path(arg) : "");
-    else if (op === "mkdir" || op === "touch") {
-      if (!arg) throw Error("Provide a name");
-      if (op === "mkdir") await folder(root!, path(arg), true);
-      else await write(root!, path(arg), "");
-      await browse(cwd);
-    } else if (op === "open") {
-      await show(arg);
-      setTab("Files");
-    } else result = "Unknown command. Type help.";
-    print((old) => (old + "\n❯ " + line + "\n" + result).slice(-40000));
   }
   const storage = (
     <div className="row">
@@ -197,6 +155,11 @@ export function Workspace({
   return (
     <div className="workspace">
       {storage}
+      <p>
+        Artha works inside this workspace. With permission, selected excerpts
+        and command results go to Groq. Edits and deletions require
+        confirmation.
+      </p>
       {busy && <p role="status">Working…</p>}
       {note && <p role="alert">{note}</p>}
       <fieldset disabled={busy || !root} className="min-w-0">
@@ -240,6 +203,23 @@ export function Workspace({
                   <FilePlus />
                   File
                 </button>
+                <label>
+                  Import ZIP
+                  <input
+                    hidden
+                    type="file"
+                    accept=".zip"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      e.target.value = "";
+                      run(async () => {
+                        if (f && discard()) {
+                          await browse(await importZip(root!, f, path("repo")));
+                        }
+                      });
+                    }}
+                  />
+                </label>
                 <label>
                   <Upload />
                   Import
@@ -380,93 +360,6 @@ export function Workspace({
               </p>
             </>
           ))}
-        {tab === "Terminal" && (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              run(command);
-            }}
-          >
-            <pre ref={out}>{log}</pre>
-            <div className="row">
-              <ChevronRight />
-              <input
-                aria-label="Command"
-                value={cmd}
-                autoComplete="off"
-                autoFocus
-                onChange={(e) => type(e.target.value)}
-              />
-              <button>Run</button>
-            </div>
-          </form>
-        )}
-        {tab === "GitHub" && (
-          <article>
-            <h3>Install a source snapshot</h3>
-            <p>
-              Copy the default branch of a public GitHub repository into a new
-              folder. No scripts run. Open a Markdown file to use it as a skill.
-            </p>
-            <form
-              className="row"
-              onSubmit={(e) => {
-                e.preventDefault();
-                run(async () => {
-                  if (!discard()) return;
-                  const id = repo
-                    .trim()
-                    .replace(/^https:\/\/github.com\//i, "")
-                    .replace(/\/$/, "")
-                    .replace(/\.git$/, "");
-                  if (!/^[\w-]+\/[\w.-]+$/.test(id))
-                    throw Error("Enter owner/repository");
-                  const r = await fetch(
-                    "/.netlify/functions/repository?repo=" +
-                      encodeURIComponent(id),
-                  );
-                  if (!r.ok || !r.headers.get("content-type")?.includes("zip"))
-                    throw Error(
-                      "Cannot fetch this repo. Try importing its ZIP.",
-                    );
-                  const dir = await importZip(
-                    root!,
-                    await r.blob(),
-                    path(id.split("/")[1]),
-                  );
-                  await browse(dir);
-                  setTab("Files");
-                });
-              }}
-            >
-              <input
-                placeholder="owner/repository"
-                value={repo}
-                onChange={(e) => setRepo(e.target.value)}
-              />
-              <button>Install</button>
-            </form>
-            <label>
-              Import ZIP
-              <input
-                hidden
-                type="file"
-                accept=".zip"
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  e.target.value = "";
-                  run(async () => {
-                    if (f && discard()) {
-                      await browse(await importZip(root!, f, path("repo")));
-                      setTab("Files");
-                    }
-                  });
-                }}
-              />
-            </label>
-            <p>GitHub up to 4 MB · ZIP up to 16 MB · 1,500 files</p>
-          </article>
-        )}
       </fieldset>
     </div>
   );

@@ -615,3 +615,16 @@
     width: 40dvh;
   }
 }
+.astra .controls{bottom:14%}
+.astra.talk .controls{bottom:7%}
+.astra.talk .conversation{bottom:calc(7% + 145px)}
+.astra .thinking{font:13px/1.7 monospace;white-space:pre-wrap;color:var(--cyan)}
+@media(max-width:640px),(max-height:760px){
+ .astra .controls{bottom:max(8%,env(safe-area-inset-bottom))}
+ .astra.talk .controls{bottom:max(12px,env(safe-area-inset-bottom))}
+ .astra.talk .conversation{bottom:150px}
+}
+@media(max-height:540px){.astra .controls{bottom:10px}}
+.astra details{color:#9bb7ce;font-size:13px;margin-bottom:14px}
+.astra summary{cursor:pointer}
+.astra details pre{white-space:pre-wrap;overflow-wrap:anywhere}

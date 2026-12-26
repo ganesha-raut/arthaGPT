@@ -3,27 +3,19 @@ import { useLiveQuery } from "dexie-react-hooks";
 import {
   ArrowUp,
   AudioLines,
-  Box,
-  Braces,
   Clock3,
   Command,
-  FileText,
   Folder,
-  GitBranch,
   History,
-  Layers,
   Orbit,
   Pause,
   Play,
   Plus,
   Settings2,
   Square,
-  Terminal,
   X,
   Maximize2,
-  Wand2,
   Globe,
-  Copy,
 } from "lucide-react";
 import { db } from "../database/db";
 import { useChatStore } from "../store/chatStore";
@@ -32,32 +24,6 @@ import { Core } from "./Core";
 import { Workspace } from "./Workspace";
 import "./desktop.css";
 
-const apps = [
-  ["Files", Folder],
-  ["Terminal", Terminal],
-  ["GitHub", GitBranch],
-  ["Skills", Layers],
-  ["Tools", Box],
-  ["History", History],
-] as const;
-const skills = [
-  [
-    "Code review",
-    "Find correctness bugs, rank them by impact and propose minimal patches with tests.",
-  ],
-  [
-    "Research brief",
-    "Separate evidence from assumptions. Give a short brief and list what still needs verification.",
-  ],
-  [
-    "Marathi editor",
-    "Rewrite the following in natural conversational Marathi, preserving its meaning and technical details.",
-  ],
-  [
-    "Build planner",
-    "Split this project into milestones, dependencies and acceptance tests.",
-  ],
-];
 export function Desktop({
   send,
   settings,
@@ -83,9 +49,7 @@ export function Desktop({
     [paused, pause] = useState(
       () => matchMedia("(prefers-reduced-motion: reduce)").matches,
     );
-  const [time, tick] = useState(new Date()),
-    [pad, change] = useState(""),
-    [info, report] = useState("");
+  const [time, tick] = useState(new Date());
   const input = useRef<HTMLTextAreaElement>(null),
     bottom = useRef<HTMLDivElement>(null),
     lock = useRef(false);
@@ -158,7 +122,7 @@ export function Desktop({
       lock.current = false;
     }
   }
-  const workspace = ["Files", "Terminal", "GitHub"].includes(tab);
+  const workspace = tab === "Files";
   return (
     <main
       className={"astra " + (chat ? "talk " : "") + (paused ? "still" : "")}
@@ -172,7 +136,7 @@ export function Desktop({
           }}
         >
           <Orbit />
-          ASTRA <small>OS</small>
+          ARTHA <small>OS</small>
         </button>
         <span className="os-status">
           <i /> {isStreaming ? "Thinking" : "Ready"}
@@ -189,6 +153,9 @@ export function Desktop({
             onClick={() => pause(!paused)}
           >
             {paused ? <Play /> : <Pause />}
+          </button>
+          <button title="History" onClick={() => setTab("History")}>
+            <History />
           </button>
           <button title="Settings" onClick={settings}>
             <Settings2 />
@@ -228,12 +195,24 @@ export function Desktop({
                   ) : (
                     <>
                       <b>
-                        <Orbit /> ASTRA
+                        <Orbit /> ARTHA
                       </b>
                       {m.status === "streaming" ? (
-                        <span className="thinking">Thinking…</span>
+                        <span className="thinking">
+                          {m.content || "Thinking…"}
+                        </span>
                       ) : (
-                        <MarkdownRenderer content={m.content} />
+                        <>
+                          {m.metadata?.trace?.length > 0 && (
+                            <details>
+                              <summary>
+                                Activity · {m.metadata?.trace.length} steps
+                              </summary>
+                              <pre>{m.metadata?.trace.join("\n")}</pre>
+                            </details>
+                          )}
+                          <MarkdownRenderer content={m.content} />
+                        </>
                       )}
                     </>
                   )}
@@ -253,8 +232,8 @@ export function Desktop({
         >
           <textarea
             ref={input}
-            aria-label="Ask Astra"
-            placeholder="Ask Astra or start a project…"
+            aria-label="Ask Artha"
+            placeholder="Ask Artha to build, search or edit…"
             value={text}
             rows={1}
             onChange={(e) => type(e.target.value)}
@@ -304,18 +283,6 @@ export function Desktop({
             </button>
           </div>
         </form>
-        <nav>
-          {apps.map(([name, Icon]) => (
-            <button
-              key={name}
-              aria-pressed={tab === name}
-              onClick={() => setTab(tab === name ? "" : name)}
-            >
-              <Icon />
-              {name}
-            </button>
-          ))}
-        </nav>
       </div>
       {!chat && (
         <>
@@ -357,12 +324,7 @@ export function Desktop({
           </div>
           <div className="pane">
             <div hidden={!workspace}>
-              <Workspace
-                tab={tab}
-                ask={ask}
-                setTab={setTab}
-                setLabel={setLabel}
-              />
+              <Workspace tab={tab} ask={ask} setLabel={setLabel} />
             </div>
             {tab === "History" && (
               <>
@@ -392,77 +354,6 @@ export function Desktop({
                     {r.title}
                   </button>
                 ))}
-              </>
-            )}
-            {tab === "Skills" && (
-              <>
-                <p>
-                  Choose a skill, add your task and send. Open a .md file in
-                  Files to use your own.
-                </p>
-                {skills.map(([name, prompt]) => (
-                  <button
-                    className="tile"
-                    key={name}
-                    onClick={() => ask(prompt + "\n\n")}
-                  >
-                    <Wand2 />
-                    <div>
-                      {name}
-                      <p>{prompt}</p>
-                    </div>
-                  </button>
-                ))}
-              </>
-            )}
-            {tab === "Tools" && (
-              <>
-                <p>
-                  Local scratchpad · {pad.length} characters ·{" "}
-                  {pad.trim() ? pad.trim().split(/\s+/).length : 0} words
-                </p>
-                <textarea
-                  className="editor"
-                  value={pad}
-                  placeholder="Paste JSON or notes…"
-                  onChange={(e) => {
-                    change(e.target.value);
-                    report("");
-                  }}
-                />
-                <div className="row">
-                  <button
-                    onClick={() => {
-                      try {
-                        change(JSON.stringify(JSON.parse(pad), null, 2));
-                        report("Valid JSON");
-                      } catch {
-                        report("Invalid JSON");
-                      }
-                    }}
-                  >
-                    <Braces />
-                    Format JSON
-                  </button>
-                  <button
-                    onClick={async () => {
-                      try {
-                        await navigator.clipboard.writeText(pad);
-                        report("Copied");
-                      } catch {
-                        report("Copy unavailable");
-                      }
-                    }}
-                  >
-                    <Copy />
-                    Copy
-                  </button>
-                  <button onClick={() => ask("Summarize these notes\n" + pad)}>
-                    <FileText />
-                    Summarize
-                  </button>
-                </div>
-                <p>{info}</p>
               </>
             )}
           </div>

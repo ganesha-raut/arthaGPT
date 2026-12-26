@@ -1,25 +1,49 @@
+import { tools } from "./agent-tools.mjs";
 export async function complete(input, key) {
-  if (!key) return { status: 503, body: '{"error":"Missing Groq configuration"}' }
+  if (!key)
+    return { status: 503, body: '{"error":"Missing Groq configuration"}' };
   if (!Array.isArray(input?.messages) || !input.messages.length)
-    return { status: 400, body: '{"error":"Messages required"}' }
-  const small = input.model === 'openai/gpt-oss-20b'
-  const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-    method: 'POST',
-    headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      model: small ? 'openai/gpt-oss-20b' : 'openai/gpt-oss-120b',
-      messages: input.messages,
-      temperature: input.temperature ?? 0.7,
-      reasoning_effort: small ? 'low' : 'medium',
-      reasoning_format: 'hidden',
-      max_completion_tokens: [250, 600].includes(input.max_tokens) ? 1024 : 4096
-    })
-  })
-  return { status: response.status, body: response.ok ? await response.text() : JSON.stringify({error: 'Groq status ' + response.status}) }
+    return { status: 400, body: '{"error":"Messages required"}' };
+  const small = input.model === "openai/gpt-oss-20b";
+  const response = await fetch(
+    "https://api.groq.com/openai/v1/chat/completions",
+    {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer " + key,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model: small ? "openai/gpt-oss-20b" : "openai/gpt-oss-120b",
+        messages: input.messages,
+        ...(input.agent === true
+          ? { tools, tool_choice: "auto", parallel_tool_calls: false }
+          : {}),
+        temperature: input.temperature ?? 0.7,
+        reasoning_effort: small ? "low" : "medium",
+        reasoning_format: "hidden",
+        max_completion_tokens: [250, 600].includes(input.max_tokens)
+          ? 1024
+          : 4096,
+      }),
+    },
+  );
+  return {
+    status: response.status,
+    body: response.ok
+      ? await response.text()
+      : JSON.stringify({ error: "Groq status " + response.status }),
+  };
 }
 
 export default async function handler(request) {
-  if (request.method !== 'POST') return new Response(null, {status: 405})
-  const {status, body} = await complete(await request.json(), process.env.GROQ_API_KEY)
-  return new Response(body, {status, headers: {'Content-Type':'application/json'}})
+  if (request.method !== "POST") return new Response(null, { status: 405 });
+  const { status, body } = await complete(
+    await request.json(),
+    process.env.GROQ_API_KEY,
+  );
+  return new Response(body, {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
 }
