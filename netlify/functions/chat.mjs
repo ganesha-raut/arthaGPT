@@ -24,11 +24,11 @@ export async function complete(input, key) {
           : {}),
         temperature: input.review ? 0.1 : (input.temperature ?? 0.45),
         ...(structured ? { response_format: { type: "json_object" } } : {}),
-        reasoning_effort: structured || input.deep ? "high" : "medium",
+        reasoning_effort: input.deep ? "high" : "medium",
         reasoning_format: "hidden",
-        max_completion_tokens: [250, 600].includes(input.max_tokens)
-          ? 1024
-          : 4096,
+        max_completion_tokens: input.review
+          ? 1500
+          : [250, 600].includes(input.max_tokens) ? 1024 : 4096,
       }),
     });
   let response = await send(input.review === true);
