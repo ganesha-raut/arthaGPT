@@ -127,7 +127,7 @@ export const useChatStore = create<ChatState>((set) => ({
   searchQuery: '',
   currentInput: '',
   selectedTemplate: null,
-  activeModel: 'llama-3.1-8b-instant',
+  activeModel: 'openai/gpt-oss-120b',
   systemPrompt: 'You are Artha GPT, a warm, extremely friendly, and conversational AI assistant. Speak like ChatGPT and Gemini.',
   userBio: '',
   temperature: 0.7,
@@ -160,7 +160,7 @@ export const useChatStore = create<ChatState>((set) => ({
       const personaSet = await db.settings.get('activePersonaId');
 
       set({
-        activeModel: activeModelSet?.value ?? 'llama-3.1-8b-instant',
+        activeModel: activeModelSet?.value === 'openai/gpt-oss-20b' ? activeModelSet.value : 'openai/gpt-oss-120b',
         systemPrompt: systemPromptSet?.value ?? 'You are Artha GPT, a warm, smart, helpful AI assistant.',
         userBio: userBioSet?.value ?? '',
         temperature: temperatureSet?.value ?? 0.7,

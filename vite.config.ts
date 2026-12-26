@@ -1,4 +1,5 @@
-import { defineConfig } from 'vite'
+import { complete } from './netlify/functions/chat.mjs'
+import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 
@@ -6,6 +7,7 @@ import tailwindcss from '@tailwindcss/vite'
 const netlifyFunctionEmulator = () => ({
   name: 'netlify-function-emulator',
   configureServer(server: any) {
+    const key = loadEnv(server.config.mode, server.config.root, 'GROQ_').GROQ_API_KEY
     server.middlewares.use(async (req: any, res: any, next: any) => {
       if (req.url && req.url.startsWith('/.netlify/functions/')) {
         const url = new URL(req.url, 'http://localhost');
@@ -195,6 +197,13 @@ const netlifyFunctionEmulator = () => ({
 
           const parsedBody = JSON.parse(body);
 
+          if (functionName === 'chat') {
+            const result = await complete(parsedBody, key)
+            res.statusCode = result.status
+            res.setHeader('Content-Type', 'application/json')
+            res.end(result.body)
+            return
+          }
           if (functionName === 'generate-text') {
             const { prompt, history = [], dataset = '', personalData = '' } = parsedBody;
             
@@ -215,10 +224,10 @@ const netlifyFunctionEmulator = () => ({
               method: 'POST',
               headers: {
                 'Content-Type': 'application/json',
-                'Authorization': `Bearer ${process.env.GROQ_API_KEY || ''}`
+                'Authorization': `Bearer ${key || ''}`
               },
               body: JSON.stringify({
-                model: 'llama-3.1-8b-instant',
+                model: 'openai/gpt-oss-120b',
                 messages: messages,
                 temperature: 0.7,
                 max_tokens: 4096
@@ -297,5 +306,7 @@ const netlifyFunctionEmulator = () => ({
 
 // https://vite.dev/config/
 export default defineConfig({
+  envPrefix: "VITE_PUBLIC_",
+  server: { allowedHosts: process.env.__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS ? [process.env.__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS] : [] },
   plugins: [react(), tailwindcss(), netlifyFunctionEmulator()],
 })

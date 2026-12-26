@@ -30,7 +30,7 @@ export const db = new AstraGPTDatabase();
 db.on('populate', () => {
   // Seed settings
   db.settings.bulkAdd([
-    { key: 'activeModel', value: 'llama-3.1-8b-instant' },
+    { key: 'activeModel', value: 'openai/gpt-oss-120b' },
     { key: 'systemPrompt', value: 'You are Astra GPT, created by Ganesh Raut. Warm, smart, helpful AI assistant.' },
     { key: 'userBio', value: '' },
     { key: 'temperature', value: 0.7 },

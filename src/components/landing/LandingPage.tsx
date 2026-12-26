@@ -62,7 +62,7 @@ export function LandingPage({ onGetStarted }: LandingPageProps) {
   ];
 
   const whyUs = [
-    { title: "Smart AI", desc: "Powered by highly optimized Llama-3.1 intelligence." },
+    { title: "Smart AI", desc: "Powered by GPT-OSS 120B via Groq." },
     { title: "Privacy First", desc: "All conversations and files are kept 100% private." },
     { title: "Multiple AI Models", desc: "Select and switch between models to fit your tasks." },
     { title: "Fast Responses", desc: "Optimized database batches remove annoying UI lag." },
@@ -89,7 +89,7 @@ export function LandingPage({ onGetStarted }: LandingPageProps) {
     },
     {
       q: "Which AI models are supported?",
-      a: "By default, Artha GPT uses Groq's high-speed Llama-3.1 models for instant, smart, and comprehensive responses."
+      a: "Artha GPT uses GPT-OSS 120B by default. Choose GPT-OSS 20B in Settings for quick replies."
     }
   ];
 

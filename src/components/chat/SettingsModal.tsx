@@ -126,6 +126,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
             {activeTab === 'model' && (
               <div className="space-y-4">
                 
+                <label className="block text-sm text-zinc-300">Chat model
+                  <select className="block w-full bg-zinc-900 p-2 rounded mt-2" value={localModel} onChange={e => setLocalModel(e.target.value)}>
+                    <option value="openai/gpt-oss-120b">GPT-OSS 120B · Reasoning</option>
+                    <option value="openai/gpt-oss-20b">GPT-OSS 20B · Quick replies</option>
+                  </select>
+                </label>
                 {/* Temperature Slider */}
                 <div>
                   <div className="flex items-center justify-between mb-1">

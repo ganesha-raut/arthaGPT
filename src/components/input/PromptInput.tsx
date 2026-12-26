@@ -42,14 +42,13 @@ export const PromptInput: React.FC<PromptInputProps> = ({
     if (!currentInput.trim() || isEnhancing) return;
     setIsEnhancing(true);
     try {
-      const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+      const response = await fetch('/.netlify/functions/chat', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${import.meta.env.VITE_GROQ_API_KEY || ''}`
         },
         body: JSON.stringify({
-          model: 'llama-3.1-8b-instant',
+          model: 'openai/gpt-oss-20b',
           messages: [
             {
               role: 'system',

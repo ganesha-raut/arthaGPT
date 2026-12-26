@@ -266,49 +266,25 @@ export default function App() {
       const apiStartTime = Date.now();
       let fullResponseText = '';
 
-      // Try Groq directly (non-streaming, instant)
-      try {
-        const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${import.meta.env.VITE_GROQ_API_KEY || ''}`
-          },
-          body: JSON.stringify({
-            model: activeModel,
-            messages: context.messages,
-            temperature,
-            max_tokens: 4096,
-            stream: false
-          }),
-          signal: controller.signal
-        });
+      const response = await fetch('/.netlify/functions/chat', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model: activeModel,
+          messages: context.messages,
+          temperature,
+          max_tokens: 4096,
+          stream: false
+        }),
+        signal: controller.signal
+      });
 
-        if (!response.ok) throw new Error(`Groq status: ${response.status}`);
-        const data = await response.json();
-        fullResponseText = data.choices?.[0]?.message?.content || '';
-      } catch (directErr) {
-        if (controller.signal.aborted) throw new Error('Aborted');
-        console.warn('Groq direct failed, trying Netlify fallback:', directErr);
-
-        // Fallback: Netlify serverless function
-        const fallbackResponse = await fetch('/.netlify/functions/generate-text', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            prompt: promptWithSearch,
-            history: context.messages.filter(m => m.role !== 'system').slice(0, -1),
-            personalData: userBio,
-            dataset: context.memoriesStr
-          }),
-          signal: controller.signal
-        });
-
-        if (!fallbackResponse.ok) throw new Error(`Netlify status: ${fallbackResponse.status}`);
-        const data = await fallbackResponse.json();
-        fullResponseText = data.text || '';
-        if (!fullResponseText) throw new Error('Empty response from server');
-      }
+      if (!response.ok) throw new Error(`Groq status: ${response.status}`);
+      const data = await response.json();
+      fullResponseText = data.choices?.[0]?.message?.content || '';
+      if (!fullResponseText) throw new Error('Empty response from server')
 
       const apiEndTime = Date.now();
       const apiCallDuration = apiEndTime - apiStartTime;

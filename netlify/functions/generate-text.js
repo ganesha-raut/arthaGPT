@@ -1,7 +1,7 @@
 /**
  * Netlify Function: Generate Text
  *
- * Uses Groq API with llama-3.1-8b-instant model (fast + smart)
+ * Uses Groq API with GPT-OSS 120B
  * All secrets are hidden - never exposed to browser
  */
 
@@ -87,7 +87,7 @@ CRITICAL RULES:
         "Authorization": `Bearer ${API_KEY}`
       },
       body: JSON.stringify({
-        model: "gpt-oss-120b",  // Changed from llama-3.3-70b - more stable
+        model: "openai/gpt-oss-120b",
         messages: messages,
         temperature: 0.7,
         max_tokens: 4096
