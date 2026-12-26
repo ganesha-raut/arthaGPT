@@ -1,0 +1,617 @@
+.astra {
+  --cyan: #91f9ec;
+  position: relative;
+  isolation: isolate;
+  height: 100dvh;
+  overflow: hidden;
+  background: radial-gradient(
+    ellipse at 50% 36%,
+    #142445 0%,
+    #0a1023 36%,
+    #050812 76%
+  );
+  color: #e6f0ff;
+  font:
+    15px "Outfit",
+    system-ui,
+    sans-serif;
+}
+.astra:before,
+.astra:after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+.astra:before {
+  background:
+    radial-gradient(#adccfc75 0.8px, transparent 1px) 0 0/93px 81px,
+    radial-gradient(#89bbfd69 0.8px, transparent 1px) 44px 8px/151px 113px;
+  mask-image: linear-gradient(black, transparent 95%);
+}
+.astra:after {
+  top: 58%;
+  inset-inline: -50%;
+  background:
+    linear-gradient(#81abff22 1px, transparent 1px) 0 0/68px 55px,
+    linear-gradient(90deg, #81abff22 1px, transparent 1px) 0 0/68px 55px;
+  transform: perspective(280px) rotateX(58deg);
+  mask-image: linear-gradient(transparent, #0008, transparent);
+}
+.astra [hidden] {
+  display: none !important;
+}
+.astra
+  :where(
+    header,
+    footer,
+    .row,
+    .bar,
+    .entry,
+    nav,
+    button,
+    label,
+    footer span,
+    .os-status,
+    .bubble b
+  ) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.astra :is(header, footer) {
+  position: absolute;
+  inset-inline: 3vw;
+  justify-content: space-between;
+}
+.astra header {
+  top: 0;
+  height: 74px;
+  z-index: 2;
+}
+.astra button,
+.astra label {
+  cursor: pointer;
+  transition: 0.22s;
+  border-radius: 12px;
+  padding: 9px;
+  min-width: 0;
+}
+.astra button:hover,
+.astra label:hover,
+.astra button[aria-pressed="true"] {
+  background: #9cceff19;
+  color: var(--cyan);
+}
+.astra button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.astra svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+.astra .brand {
+  font-weight: 600;
+  letter-spacing: 4px;
+  font-size: 18px;
+  gap: 7px;
+}
+.astra .brand svg,
+.astra .bar > svg {
+  color: var(--cyan);
+  width: 30px;
+  height: 30px;
+}
+.astra .brand small {
+  font-size: 11px;
+  letter-spacing: 1px;
+  color: var(--cyan);
+  border: 1px solid #85f3df52;
+  padding: 2px 4px;
+  border-radius: 5px;
+}
+.astra .os-status,
+.astra footer,
+.astra .clock,
+.astra .eyebrow,
+.astra .side small {
+  font:
+    11px ui-monospace,
+    monospace;
+  color: #99accb;
+  letter-spacing: 1.4px;
+}
+.astra .os-status {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  text-transform: uppercase;
+}
+.astra i {
+  background: var(--cyan);
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  box-shadow: 0 0 11px #57ffc2;
+}
+.astra .universe {
+  position: absolute;
+  left: 50%;
+  top: 31%;
+  transform: translate(-50%, -50%);
+  width: min(58dvh, 78vw);
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse,
+    #4432d040,
+    #29a6ff17 42%,
+    transparent 69%
+  );
+}
+.astra canvas {
+  width: 100%;
+  filter: drop-shadow(0 0 15px #71aaff69);
+}
+.astra .welcome {
+  text-align: center;
+  position: absolute;
+  top: 54%;
+  width: 100%;
+  transform: translateY(-15%);
+}
+.astra h1 {
+  font-size: clamp(30px, 4.3vw, 60px);
+  letter-spacing: -0.052em;
+  line-height: 1.18;
+  font-weight: 400;
+  margin-top: 12px;
+  background: linear-gradient(115deg, #8dcbff, #fff 45%, #c9baff 75%);
+  background-clip: text;
+  color: transparent;
+}
+.astra .eyebrow {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 16px;
+  color: #95eee8;
+  letter-spacing: 5px;
+}
+.astra .eyebrow span {
+  height: 1px;
+  width: 46px;
+  background: #8cfff747;
+}
+.astra .controls,
+.astra .conversation {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(710px, 92vw);
+}
+.astra .controls {
+  bottom: 7%;
+  display: grid;
+  gap: clamp(14px, 3.7vh, 48px);
+}
+.astra .composer,
+.astra nav,
+.astra .os-window {
+  border: 1px solid #91b1dc38;
+  background: linear-gradient(125deg, #141f34f7, #101329f7);
+  box-shadow:
+    0 18px 55px #0005,
+    inset 0 1px #ffffff0f;
+  border-radius: 25px;
+}
+.astra .composer {
+  padding: 15px 17px 12px;
+  box-shadow:
+    0 0 45px #4b7af51c,
+    inset 0 1px #ffffff14;
+  border-color: #8dafff56;
+}
+.astra .composer:focus-within {
+  border-color: #81e7dc9c;
+}
+.astra textarea,
+.astra input {
+  outline: none;
+  resize: none;
+  min-width: 0;
+}
+.astra .composer textarea {
+  width: 100%;
+  font-size: 17px;
+  padding: 1px 6px;
+  field-sizing: content;
+  max-height: 13dvh;
+  min-height: 36px;
+  display: block;
+}
+.astra .composer .row {
+  gap: 3px;
+  font-size: 12px;
+  color: #b2c4df;
+}
+.astra .composer .send {
+  margin-left: auto;
+  border-radius: 50%;
+  background: var(--cyan);
+  color: #021726;
+  width: 38px;
+  height: 38px;
+  justify-content: center;
+}
+.astra nav {
+  justify-self: center;
+  justify-content: space-evenly;
+  padding: 6px 12px;
+  max-width: 100%;
+  gap: 4px;
+}
+.astra nav button {
+  flex-direction: column;
+  min-width: 64px;
+  gap: 6px;
+  font-size: 11px;
+  color: #bfcee5;
+}
+.astra nav svg {
+  width: 23px;
+  height: 23px;
+  color: #84ccff;
+}
+.astra nav button:nth-child(2n) svg {
+  color: #83edce;
+}
+.astra nav button:nth-child(3n) svg {
+  color: #c3a0ff;
+}
+.astra:not(.still) nav button:hover {
+  transform: translateY(-5px);
+}
+.astra .side {
+  position: absolute;
+  top: 34%;
+  width: 170px;
+  display: block;
+  text-align: left;
+  padding: 18px;
+  border-left: 1px solid #57759780;
+  border-radius: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.astra .side svg {
+  color: #9bb7ee;
+  margin-bottom: 15px;
+}
+.astra .side small {
+  display: block;
+  margin-bottom: 6px;
+}
+.astra .left {
+  left: 6%;
+}
+.astra .right {
+  right: 6%;
+}
+.astra footer {
+  bottom: 8px;
+}
+.astra .shade {
+  position: absolute;
+  inset: 0;
+  background: #020512b0;
+  backdrop-filter: blur(14px);
+  z-index: 5;
+  display: grid;
+  place-items: center;
+}
+.astra .os-window {
+  width: min(780px, 95vw);
+  max-height: 87dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.astra .bar {
+  padding: 15px 22px;
+  border-bottom: 1px solid #ffffff1a;
+}
+.astra .bar h2 {
+  font-size: 20px;
+  flex: 1;
+}
+.astra .pane {
+  overflow: auto;
+  padding: 20px;
+  min-height: 40dvh;
+}
+.astra .pane :is(button, label) {
+  background: #97c7ff0e;
+  font-size: 14px;
+}
+.astra .pane label {
+  display: inline-flex;
+}
+.astra .pane .row {
+  flex-wrap: wrap;
+  margin: 6px 0 16px;
+}
+.astra .pane strong {
+  flex: auto;
+  overflow-wrap: anywhere;
+  font-weight: 500;
+  color: var(--cyan);
+}
+.astra .pane .entry {
+  border-top: 1px solid #ffffff13;
+  padding: 5px 0;
+}
+.astra .entry button:first-child {
+  flex: 1;
+  overflow-wrap: anywhere;
+  text-align: left;
+  background: transparent;
+}
+.astra .entry svg {
+  color: #80cafc;
+}
+.astra .pane pre,
+.astra .editor,
+.astra .pane input {
+  background: #040914;
+  white-space: pre-wrap;
+  padding: 14px;
+  border-radius: 12px;
+  border: 1px solid #667eb644;
+  flex: 1;
+}
+.astra .editor,
+.astra .pane pre {
+  font: 14px/1.65 monospace;
+  width: 100%;
+  height: 32dvh;
+  overflow: auto;
+  color: #9af5db;
+  margin-bottom: 10px;
+}
+.astra .pane article {
+  margin: 4vh auto;
+  max-width: 530px;
+}
+.astra .pane h3 {
+  font-size: 23px;
+  margin-top: 14px;
+}
+.astra .pane p {
+  font-size: 14px;
+  color: #abc0dc;
+  line-height: 1.65;
+  margin: 10px 0;
+  overflow-wrap: anywhere;
+}
+.astra .pane p[role="alert"] {
+  color: #ffa997;
+}
+.astra .pane .tile {
+  width: 100%;
+  padding: 14px;
+  text-align: left;
+  margin-top: 10px;
+  overflow-wrap: anywhere;
+}
+.astra .tile p {
+  margin: 4px 0 0;
+}
+.astra .talk {
+  height: 100%;
+}
+.astra.talk .universe {
+  width: 120px;
+  top: 20%;
+  left: 10%;
+}
+.astra.talk .conversation {
+  top: 75px;
+  bottom: calc(7% + 232px);
+  display: flex;
+  flex-direction: column;
+  width: min(820px, 94vw);
+}
+.astra .conversation > .row {
+  justify-content: space-between;
+  font-size: 13px;
+  color: #a5c7ec;
+}
+.astra .thread {
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 8px 12px;
+}
+.astra .bubble {
+  margin: 10px 0 22px;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+.astra .bubble.user {
+  white-space: pre-wrap;
+  background: #1a2944;
+  border-radius: 18px 18px 3px 18px;
+  width: fit-content;
+  max-width: 90%;
+  margin-left: auto;
+  padding: 12px 16px;
+}
+.astra .bubble b {
+  color: var(--cyan);
+  letter-spacing: 2px;
+  font-size: 11px;
+  margin-bottom: 12px;
+}
+.astra.talk .controls {
+  gap: 10px;
+}
+.astra.talk .composer textarea {
+  max-height: 54px;
+}
+@media (max-width: 980px) {
+  .astra .side,
+  .astra.talk .universe {
+    display: none;
+  }
+}
+@media (max-width: 640px), (max-height: 760px) {
+  .astra header {
+    height: 58px;
+  }
+  .astra .clock,
+  .astra footer,
+  .astra .os-status {
+    display: none;
+  }
+  .astra .controls {
+    bottom: max(12px, env(safe-area-inset-bottom));
+    gap: 15px;
+  }
+  .astra nav {
+    width: 100%;
+    padding: 5px;
+    gap: 0;
+    border-radius: 19px;
+  }
+  .astra nav button {
+    min-width: 0;
+    padding: 8px 5px;
+    flex: 1;
+    font-size: 10px;
+  }
+  .astra nav svg {
+    width: 20px;
+    height: 20px;
+  }
+  .astra .welcome {
+    top: 52%;
+  }
+  .astra .universe {
+    width: min(98vw, 54dvh);
+    top: 30%;
+  }
+  .astra .pane {
+    padding: 12px;
+  }
+  .astra.talk .conversation {
+    top: 58px;
+    bottom: 216px;
+  }
+  .astra .composer {
+    padding: 12px;
+  }
+  .astra .composer textarea {
+    font-size: 16px;
+  }
+  .astra .composer .row button {
+    padding: 7px;
+  }
+  .astra .brand {
+    font-size: 15px;
+  }
+}
+@media (max-height: 670px) {
+  .astra .welcome {
+    top: 47%;
+  }
+  .astra h1 {
+    font-size: 26px;
+  }
+  .astra .universe {
+    width: 43dvh;
+    top: 28%;
+  }
+  .astra .eyebrow {
+    display: none;
+  }
+}
+@media (max-height: 530px) {
+  .astra nav,
+  .astra .welcome,
+  .astra .side {
+    display: none;
+  }
+  .astra .controls {
+    bottom: 6px;
+  }
+  .astra.talk .conversation {
+    bottom: 130px;
+  }
+  .astra .universe {
+    top: 40%;
+  }
+}
+.astra .side {
+  display: block;
+}
+@media (max-width: 980px) {
+  .astra .side {
+    display: none;
+  }
+}
+@media (max-height: 530px) {
+  .astra .side {
+    display: none;
+  }
+}
+.astra .composer textarea:focus {
+  outline: none;
+}
+.astra .pane input:focus,
+.astra .editor:focus {
+  border-color: var(--cyan);
+}
+.astra {
+  overflow: clip;
+}
+.astra .side {
+  max-width: 17vw;
+}
+.astra .talk .controls {
+  gap: 8px;
+}
+.astra .workspace fieldset {
+  border: 0;
+  padding: 0;
+}
+@media (max-width: 640px) {
+  .astra .welcome {
+    top: 53%;
+  }
+  .astra .pane .row input {
+    flex-basis: 155px;
+  }
+  .astra .pane :is(button, label) {
+    min-height: 40px;
+  }
+}
+@media (max-height: 530px) {
+  .astra:not(.talk) nav {
+    display: flex;
+    padding: 0;
+  }
+  .astra:not(.talk) nav button {
+    flex-direction: row;
+    gap: 3px;
+  }
+  .astra:not(.talk) nav svg {
+    display: none;
+  }
+  .astra .universe {
+    top: 31%;
+    width: 40dvh;
+  }
+}

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { 
-  Trash2, Menu, Sparkles, 
+  Trash2, Menu,
   MessageSquarePlus, AlertCircle, ArrowDown, Star, FileText, Image, Loader2
 } from 'lucide-react';
 import { useChatStore } from '../../store/chatStore';

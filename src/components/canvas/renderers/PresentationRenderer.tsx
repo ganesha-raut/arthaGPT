@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Play, Pause, ChevronLeft, ChevronRight, Maximize2, Sparkles } from 'lucide-react';
+import { Play, Pause, ChevronLeft, ChevronRight, Sparkles } from 'lucide-react';
 import { MarkdownRenderer } from '../../markdown/MarkdownRenderer';
 
 interface PresentationRendererProps {
@@ -24,7 +24,7 @@ export const PresentationRenderer: React.FC<PresentationRendererProps> = ({ cont
 
   // Slideshow Auto-play loop
   useEffect(() => {
-    let interval: NodeJS.Timeout;
+    let interval: ReturnType<typeof setInterval>;
     if (isPlaying) {
       interval = setInterval(() => {
         setCurrentSlide((prev) => (prev + 1) % slides.length);

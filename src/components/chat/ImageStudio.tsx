@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { X, Image, Sparkles, Wand2, Loader2, Download, Copy, Check, Eye } from 'lucide-react';
 import { useChatStore } from '../../store/chatStore';
-import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../../database/db';
 
 interface ImageStudioProps {

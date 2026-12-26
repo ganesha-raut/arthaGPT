@@ -1,3 +1,4 @@
+import { archive } from './netlify/functions/repository.mjs'
 import { complete } from './netlify/functions/chat.mjs'
 import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
@@ -24,6 +25,13 @@ const netlifyFunctionEmulator = () => ({
 
         try {
           // ──────────────────── WEB SEARCH (GET) ────────────────────
+          if (functionName === 'repository') {
+            const result = await archive(url.searchParams.get('repo') || '')
+            res.statusCode = result.status
+            res.setHeader('Content-Type', result.headers.get('Content-Type') || 'text/plain')
+            res.end(new Uint8Array(await result.arrayBuffer()))
+            return
+          }
           if (functionName === 'web-search' || functionName.startsWith('web-search?')) {
             const query = url.searchParams.get('q') || '';
             if (!query) {

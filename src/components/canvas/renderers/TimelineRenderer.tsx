@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { GitCommit, Calendar, Activity, ChevronRight } from 'lucide-react';
-import { MarkdownRenderer } from '../../markdown/MarkdownRenderer';
+import { GitCommit, Activity, ChevronRight } from 'lucide-react';
 
 interface TimelineNode {
   title: string;
@@ -40,7 +39,7 @@ export const TimelineRenderer: React.FC<TimelineRendererProps> = ({ content }) =
     if (parsedNodes.length === 0 && content.trim()) {
       // Fallback: split by double newline or use general paragraphs
       const blocks = content.split(/\n\n+/g);
-      blocks.forEach((block, idx) => {
+      blocks.forEach((block) => {
         const linesOfBlock = block.trim().split('\n');
         if (linesOfBlock.length > 0) {
           const title = linesOfBlock[0].replace(/^#+\s*/, '').trim();

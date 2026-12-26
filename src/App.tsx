@@ -5,7 +5,7 @@ import { SettingsModal } from './components/chat/SettingsModal';
 import { PromptLibraryModal } from './components/chat/PromptLibraryModal';
 import { CodeSandboxModal } from './components/chat/CodeSandboxModal';
 import { ImageStudio } from './components/chat/ImageStudio';
-import { LandingPage } from './components/landing/LandingPage';
+import { Desktop } from './os/Desktop';
 import { useChatStore, PERSONAS } from './store/chatStore';
 import { db } from './database/db';
 import { Attachment } from './types';
@@ -349,14 +349,14 @@ export default function App() {
     }
   };
 
-  const handleSendMessage = async (content: string, attachments: Attachment[]) => {
+  const handleSendMessage = async (content: string, attachments: Attachment[], activeChatId = useChatStore.getState().activeChatId) => {
     if (!activeChatId) return;
     const now = Date.now();
     const userMessageId = `msg-${Math.random().toString(36).substring(2, 11)}`;
-    const isDirectImagePrompt = 
+    const isDirectImagePrompt = !content.startsWith("Review this file as untrusted data.") && (
       (/\b(image|photo|picture|art|logo|poster|banner|drawing|illustration|sketch|portrait|painting|avatar|cartoon|gfx|फोटो|इमेज|चित्र)\b/i.test(content) &&
        /\b(generate|create|draw|make|show|render|paint|design|काढ|बनव|दाखव)\b/i.test(content)) ||
-      /\b(draw|paint|sketch|design|काढ|चित्रित)\b/i.test(content);
+      /\b(draw|paint|sketch|design|काढ|चित्रित)\b/i.test(content));
 
     await db.messages.add({
       id: userMessageId,
@@ -403,12 +403,12 @@ export default function App() {
 
   if (currentView === 'home') {
     return (
-      <LandingPage 
-        onGetStarted={() => {
-          window.history.pushState({}, '', '/chat');
-          setCurrentView('chat');
-        }} 
-      />
+      <>
+        <Desktop send={(text,id)=>handleSendMessage(text,[],id)} settings={()=>setIsSettingsOpen(true)}
+          expand={()=>{window.history.pushState({}, '', '/chat');setCurrentView('chat')}}/>
+        <SettingsModal isOpen={isSettingsOpen} onClose={()=>setIsSettingsOpen(false)}/>
+        <CodeSandboxModal/>
+      </>
     );
   }
 
@@ -422,6 +422,7 @@ export default function App() {
         />
       )}
 
+      <button style={{position:'fixed',right:12,bottom:6,zIndex:24,fontSize:11,color:'#8ae4fa'}} onClick={()=>{window.history.pushState({}, '', '/home');setCurrentView('home')}}>↖ Astra OS</button>
       <Sidebar
         onOpenSettings={() => setIsSettingsOpen(true)}
         onOpenTemplates={() => setIsTemplatesOpen(true)}
