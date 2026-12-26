@@ -118,7 +118,7 @@ test("audit pass can reject the draft", async (t) => {
     async () => {},
   );
   assert.equal(i, 3);
-  assert.equal(result.sources.length, 0);
+  assert.equal(result.sources.length, 1);
   assert.doesNotMatch(result.answer, /June release/);
 });
 test("recognize public domains and reject unsupported numbers", () => {

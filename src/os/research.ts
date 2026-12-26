@@ -72,6 +72,24 @@ export async function investigate(
   const trace: string[] = [],
     sources: Evidence[] = [];
   const fail = (message: string) => ({ answer: message, trace, sources });
+  const pages: Source[] = [];
+  function unverified(message: string) {
+    for (const page of pages.slice(0, 3)) {
+      sources.push({
+        title: page.title,
+        url: page.url,
+        quote: page.text.split(" … ")[0].slice(0, 320),
+      });
+    }
+    return fail(
+      message +
+        (sources.length
+          ? mr
+            ? "\n\nवाचलेल्या पानांचे मूळ उतारे खाली दिले आहेत."
+            : "\n\nOriginal excerpts from the pages are below."
+          : ""),
+    );
+  }
   async function status(message: string) {
     trace.push(message);
     await report(trace.join("\n"));
@@ -106,7 +124,7 @@ export async function investigate(
       };
     }
     const data = await lookup(query, urls);
-    const pages = data.sources;
+    pages.push(...data.sources);
     for (const failure of data.failures ?? [])
       await status([failure.host, failure.reason].filter(Boolean).join(" · "));
     if (urls.length && !pages.length) {
@@ -204,7 +222,7 @@ export async function investigate(
         );
       }
     }
-    if (!facts.length) return fail(warning);
+    if (!facts.length) return unverified(warning);
     const answer = facts
       .map(({ claim, ...src }) => {
         sources.push(src);
@@ -231,7 +249,7 @@ export async function investigate(
   } catch (e) {
     signal.throwIfAborted();
     trace.push("× " + (e as Error).message);
-    return fail(
+    return unverified(
       warning +
         ((e as Error).message.includes("429") ? " (Groq rate limit)" : ""),
     );

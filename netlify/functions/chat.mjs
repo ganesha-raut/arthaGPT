@@ -5,9 +5,8 @@ export async function complete(input, key) {
   if (!Array.isArray(input?.messages) || !input.messages.length)
     return { status: 400, body: '{"error":"Messages required"}' };
   const small = input.model === "openai/gpt-oss-20b";
-  const response = await fetch(
-    "https://api.groq.com/openai/v1/chat/completions",
-    {
+  const send = (structured) =>
+    fetch("https://api.groq.com/openai/v1/chat/completions", {
       method: "POST",
       headers: {
         Authorization: "Bearer " + key,
@@ -24,15 +23,19 @@ export async function complete(input, key) {
             }
           : {}),
         temperature: input.review ? 0.1 : (input.temperature ?? 0.45),
-        ...(input.review ? { response_format: { type: "json_object" } } : {}),
-        reasoning_effort: input.review || input.deep ? "high" : "medium",
+        ...(structured ? { response_format: { type: "json_object" } } : {}),
+        reasoning_effort: structured || input.deep ? "high" : "medium",
         reasoning_format: "hidden",
         max_completion_tokens: [250, 600].includes(input.max_tokens)
           ? 1024
           : 4096,
       }),
-    },
-  );
+    });
+  let response = await send(input.review === true);
+  if (input.review === true && response.status === 400) {
+    await response.body?.cancel();
+    response = await send(false);
+  }
   return {
     status: response.status,
     body: response.ok
