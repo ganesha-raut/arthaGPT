@@ -32,7 +32,7 @@ def review(data: Search, authorization: str = Header("")):
     if not secrets.compare_digest(authorization, "Bearer " + token):
         raise HTTPException(401)
     llm = LLM(model="groq/openai/gpt-oss-20b", api_key=os.environ["GROQ_API_KEY"],
-              temperature=0.1, timeout=10, max_tokens=800)
+              temperature=0.1, timeout=8, max_tokens=1600, reasoning_effort="low")
 
     def specialist(role, goal):
         return Agent(role=role, goal=goal, llm=llm, allow_delegation=False,
