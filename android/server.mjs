@@ -1,3 +1,4 @@
+import { research } from "./web-search.mjs";
 import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync } from "node:fs";
 import { extname, resolve } from "node:path";
@@ -34,13 +35,22 @@ createServer(async (req, res) => {
         .writeHead(r.status, { "Content-Type": r.headers.get("content-type") })
         .end(new Uint8Array(await r.arrayBuffer()));
     }
-    if (url.pathname === "/.netlify/functions/chat" && req.method === "POST") {
+    if (
+      ["/.netlify/functions/chat", "/.netlify/functions/web-search"].includes(
+        url.pathname,
+      ) &&
+      req.method === "POST"
+    ) {
       let data = "";
       req.setEncoding("utf8");
       for await (const chunk of req) {
         data += chunk;
         if (data.length > 1000000) throw Error();
       }
+      if (url.pathname.endsWith("/web-search"))
+        return res
+          .writeHead(200, { "Content-Type": "application/json" })
+          .end(JSON.stringify(await research(JSON.parse(data))));
       const result = await complete(JSON.parse(data), key);
       return res
         .writeHead(result.status, { "Content-Type": "application/json" })

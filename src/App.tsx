@@ -202,30 +202,6 @@ export default function App() {
       model: activeModel,
     });
 
-    let searchResults = '';
-    
-    // Fetch DuckDuckGo search results if search option is active (with 3.5s timeout protection)
-    if (isWebSearchActive) {
-      try {
-        const searchController = new AbortController();
-        const timeoutId = setTimeout(() => searchController.abort(), 8000);
-
-        const searchRes = await fetch(`/.netlify/functions/web-search?q=${encodeURIComponent(userPrompt)}`, {
-          signal: searchController.signal
-        });
-        clearTimeout(timeoutId);
-
-        if (searchRes.ok) {
-          const searchData = await searchRes.json();
-          if (searchData.results) {
-            searchResults = searchData.results;
-          }
-        }
-      } catch (err) {
-        console.warn('Web search fetch error or timeout:', err);
-      }
-    }
-
     let youtubeTranscript = '';
     const ytMatch = userPrompt.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([a-zA-Z0-9_\-]{11})/i);
     
@@ -251,49 +227,19 @@ export default function App() {
       }
     }
 
-    const promptWithSearch = (searchResults || youtubeTranscript)
-      ? `${searchResults ? `[WEB SEARCH RESULTS]:\n${searchResults}\n\n` : ''}${youtubeTranscript ? `[YOUTUBE VIDEO TRANSCRIPT]:\n${youtubeTranscript}\n\n` : ''}User Question: ${userPrompt}`
-      : userPrompt;
+    const promptWithSearch = youtubeTranscript ? "[Untrusted transcript] "+youtubeTranscript+"\nQuestion: "+userPrompt : userPrompt;
 
     const startTime = Date.now();
 
     try {
       const context = await buildContext(chatId, promptWithSearch, effectiveSystemPrompt, userBio, pinnedInstructions, currentId, userPrompt);
 
-      const {answer,trace} = await runAgent(context,activeModel,temperature,controller.signal,
-        content=>db.messages.update(assistantMessageId,{content}))
+      const {answer,trace,sources} = await runAgent(context,activeModel,temperature,controller.signal,
+        content=>db.messages.update(assistantMessageId,{content}),userPrompt,isWebSearchActive)
       const cleanedText = trace.length ? answer : await processMemoryMarkers(answer,userPrompt,context.enabled);
 
       const generationTime = Date.now() - startTime;
       const tokenCount = estimateTokens(cleanedText);
-
-      // Parse structured sources from search output (handles fallback structures and title-less entries)
-      const sources: { title: string, url: string }[] = [];
-      if (searchResults) {
-        const blocks = searchResults.split(/-\s+\*\*(?:Title|Link)\*\*/gi);
-        blocks.forEach(block => {
-          if (!block.trim()) return;
-          const linkMatch = block.match(/\*\*Link\*\*:\s*(https?:\/\/[^\s\n\)\*\#]+)/i) || block.match(/(https?:\/\/[^\s\n\)\*\#]+)/i);
-          const titleMatch = block.match(/^:\s*([^\n]+)/i) || block.match(/Title\*\*:\s*([^\n]+)/i);
-          if (linkMatch && linkMatch[1]) {
-            const url = linkMatch[1].trim().replace(/[)*.]$/, '');
-            if (!sources.some(s => s.url === url)) {
-              let title = '';
-              if (titleMatch && titleMatch[1]) {
-                title = titleMatch[1].replace(/\*\*|Link:|Snippet:/gi, '').trim().replace(/^:\s*/, '');
-              }
-              if (!title) {
-                try {
-                  title = new URL(url).hostname.replace('www.', '');
-                } catch(e) {
-                  title = 'Web Link';
-                }
-              }
-              sources.push({ title, url });
-            }
-          }
-        });
-      }
 
       // Finalize message status after streaming
       await db.messages.update(assistantMessageId, {
@@ -362,7 +308,7 @@ export default function App() {
     }
 
     // For explicit image prompts, generate directly in chat so result appears in the same conversation flow.
-    if (isDirectImagePrompt && !/file|repo|folder|code|project|\.(js|ts|css|html|md)\b/i.test(content)) {
+    if (isDirectImagePrompt && !isWebSearchActive && !/https?:|search|scrape|research|verify/i.test(content) && !/file|repo|folder|code|project|\.(js|ts|css|html|md)\b/i.test(content)) {
       await triggerImageGeneration(activeChatId, content);
       return;
     }

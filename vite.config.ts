@@ -1,3 +1,4 @@
+import { research } from './netlify/functions/web-search.mjs'
 import { archive } from './netlify/functions/repository.mjs'
 import { complete } from './netlify/functions/chat.mjs'
 import { defineConfig, loadEnv } from 'vite'
@@ -32,132 +33,12 @@ const netlifyFunctionEmulator = () => ({
             res.end(new Uint8Array(await result.arrayBuffer()))
             return
           }
-          if (functionName === 'web-search' || functionName.startsWith('web-search?')) {
-            const query = url.searchParams.get('q') || '';
-            if (!query) {
-              res.statusCode = 400;
-              res.setHeader('Content-Type', 'application/json');
-              res.end(JSON.stringify({ error: 'Missing q parameter' }));
-              return;
-            }
-
-            // Detect if user is searching for or sharing a direct URL/domain name
-            const urlMatch = query.match(/(https?:\/\/[^\s\)\*\#]+)/i) || 
-                             query.match(/\b([a-zA-Z0-9\-]+\.[a-zA-Z]{2,}(?:\/[^\s\)\*\#]*)?)\b/i);
-            
-            let resultsText = "";
-
-            if (urlMatch && !query.toLowerCase().includes('google.com') && !query.toLowerCase().includes('yahoo.com')) {
-              let directUrl = urlMatch[1];
-              if (!directUrl.startsWith('http://') && !directUrl.startsWith('https://')) {
-                directUrl = 'https://' + directUrl;
-              }
-              
-              // Direct URL scraping
-              try {
-                const scrapeRes = await fetch(directUrl, {
-                  headers: {
-                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36'
-                  }
-                });
-                if (scrapeRes.ok) {
-                  const html = await scrapeRes.text();
-                  const titleMatch = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html);
-                  const title = titleMatch ? titleMatch[1].trim() : 'No Title';
-                  let bodyText = html
-                    .replace(/<script[^>]*>[\s\S]*?<\/script>/gi, '')
-                    .replace(/<style[^>]*>[\s\S]*?<\/style>/gi, '')
-                    .replace(/<\/div>|<\/p>|<\/h[1-6]>|<\/li>/gi, '\n')
-                    .replace(/<[^>]+>/g, '')
-                    .replace(/\s+/g, ' ')
-                    .replace(/\n+/g, '\n')
-                    .trim();
-                  resultsText = `[DIRECT URL CONTENT]\n**URL**: ${directUrl}\n**Title**: ${title}\n**Scraped Page Content**:\n${bodyText.slice(0, 8000)}`;
-                } else {
-                  resultsText = `[ERROR]: Failed to fetch URL directly (Status: ${scrapeRes.status})`;
-                }
-              } catch (e: any) {
-                resultsText = `[ERROR]: Failed to scrape website "${directUrl}": ${e.message}`;
-              }
-            } else {
-              // DuckDuckGo Lite (Highly resilient)
-              try {
-                const ddgRes = await fetch('https://lite.duckduckgo.com/lite/', {
-                  method: 'POST',
-                  headers: {
-                    'Content-Type': 'application/x-www-form-urlencoded',
-                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36'
-                  },
-                  body: `q=${encodeURIComponent(query)}`
-                });
-
-                if (ddgRes.ok) {
-                  const html = await ddgRes.text();
-                  const results: string[] = [];
-                  let match;
-                  let count = 0;
-                  const reg = /<td[^>]+class="result-title"[^>]*>[\s\S]*?<a[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>[\s\S]*?<td[^>]+class="result-snippet"[^>]*>([\s\S]*?)<\/td>/gi;
-                  
-                  while ((match = reg.exec(html)) !== null && count < 5) {
-                    const link = match[1].replace(/&amp;/g, '&');
-                    const title = match[2].replace(/<[^>]+>/g, '').trim();
-                    const snippet = match[3].replace(/<[^>]+>/g, '').trim();
-                    if (link && title && snippet) {
-                      results.push(`- **Title**: ${title}\n  **Link**: ${link}\n  **Snippet**: ${snippet}`);
-                      count++;
-                    }
-                  }
-                  if (results.length > 0) {
-                    resultsText = results.join('\n\n');
-                  }
-                }
-              } catch (ddgErr) {
-                console.warn('DDG Lite emulator failed:', ddgErr);
-              }
-
-              // Fallback to Yahoo Search scraping with snippets
-              if (!resultsText || resultsText.length < 50) {
-                try {
-                  const yahooUrl = `https://search.yahoo.com/search?p=${encodeURIComponent(query)}`;
-                  const yahooRes = await fetch(yahooUrl, {
-                    headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' }
-                  });
-                  if (yahooRes.ok) {
-                    const html = await yahooRes.text();
-                    const results: string[] = [];
-                    let match;
-                    const reg = /<h3[^>]*>[\s\S]*?<a[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>([\s\S]*?)(?:<\/li>|<h3|$)/gi;
-                    let count = 0;
-                    while ((match = reg.exec(html)) !== null && count < 5) {
-                      const link = match[1].replace(/&amp;/g, '&');
-                      const title = match[2].replace(/<[^>]+>/g, '').trim();
-                      const remainingBlock = match[3] || '';
-                      
-                      const snippetMatch = /<p[^>]*>([\s\S]*?)<\/p>|<div[^>]+class="compText[^"]*"[^>]*>([\s\S]*?)<\/div>/i.exec(remainingBlock);
-                      const snippet = snippetMatch ? (snippetMatch[1] || snippetMatch[2]).replace(/<[^>]+>/g, '').trim() : '';
-
-                      if (link && title && !link.includes('yahoo.com')) {
-                        results.push(`- **Title**: ${title}\n  **Link**: ${link}\n  **Snippet**: ${snippet}`);
-                        count++;
-                      }
-                    }
-                    if (results.length > 0) {
-                      resultsText = results.join('\n\n');
-                    }
-                  }
-                } catch (err) {
-                  console.warn('Yahoo Search fallback failed:', err);
-                }
-              }
-            }
-
-            res.setHeader('Content-Type', 'application/json');
-            res.setHeader('Access-Control-Allow-Origin', '*');
-            res.end(JSON.stringify({ status: 'success', query, results: resultsText }));
-            return;
+          if(functionName==='web-search'){
+            if(req.method!=='POST'){res.statusCode=405;res.end();return}
+            res.setHeader('Content-Type','application/json')
+            res.end(JSON.stringify(await research(JSON.parse(body))))
+            return
           }
-
-          // ──────────────────── YOUTUBE TRANSCRIPT (GET) ────────────────────
           if (functionName === 'youtube-transcript' || functionName.startsWith('youtube-transcript?')) {
             const videoId = url.searchParams.get('v') || '';
             if (!videoId) {

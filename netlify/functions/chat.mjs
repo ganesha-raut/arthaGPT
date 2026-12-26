@@ -17,10 +17,15 @@ export async function complete(input, key) {
         model: small ? "openai/gpt-oss-20b" : "openai/gpt-oss-120b",
         messages: input.messages,
         ...(input.agent === true
-          ? { tools, tool_choice: "auto", parallel_tool_calls: false }
+          ? {
+              tools,
+              tool_choice: input.requireTool === true ? "required" : "auto",
+              parallel_tool_calls: false,
+            }
           : {}),
-        temperature: input.temperature ?? 0.7,
-        reasoning_effort: small ? "low" : "medium",
+        temperature: input.review ? 0.1 : (input.temperature ?? 0.45),
+        ...(input.review ? { response_format: { type: "json_object" } } : {}),
+        reasoning_effort: input.review || input.deep ? "high" : "medium",
         reasoning_format: "hidden",
         max_completion_tokens: [250, 600].includes(input.max_tokens)
           ? 1024

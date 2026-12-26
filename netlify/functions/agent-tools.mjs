@@ -1,5 +1,13 @@
 const str = { type: "string" };
 const specs = {
+  web_search: [
+    "Look up externally verifiable facts, research, news, changing information and source requests using the current public question. Never use for personal data or local files.",
+    {},
+  ],
+  read_page: [
+    "Read and extract information from public HTTPS URLs in the current user question.",
+    {},
+  ],
   list: ["List a workspace directory. Empty path is root.", { path: str }],
   find: [
     "Find filenames recursively under path by substring.",

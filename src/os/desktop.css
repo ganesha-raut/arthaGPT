@@ -628,3 +628,6 @@
 .astra details{color:#9bb7ce;font-size:13px;margin-bottom:14px}
 .astra summary{cursor:pointer}
 .astra details pre{white-space:pre-wrap;overflow-wrap:anywhere}
+.astra .evidence{border-top:1px solid #ffffff24;padding-top:14px;margin-top:14px}
+.astra .evidence summary,.astra .evidence a{color:var(--cyan)}
+.astra .evidence blockquote{padding:8px 12px;border-left:2px solid #68c3df;margin:10px 0;color:#c6daed}

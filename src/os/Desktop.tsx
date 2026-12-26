@@ -212,6 +212,36 @@ export function Desktop({
                             </details>
                           )}
                           <MarkdownRenderer content={m.content} />
+                          {m.metadata?.sources?.length > 0 && (
+                            <section className="evidence">
+                              {m.metadata?.sources.map(
+                                (
+                                  source: {
+                                    url: string;
+                                    title: string;
+                                    quote?: string;
+                                  },
+                                  index: number,
+                                ) => (
+                                  <details key={index}>
+                                    <summary>
+                                      [{index + 1}] {source.title}
+                                    </summary>
+                                    {source.quote && (
+                                      <blockquote>{source.quote}</blockquote>
+                                    )}
+                                    <a
+                                      href={source.url}
+                                      rel="noopener noreferrer"
+                                      target="_blank"
+                                    >
+                                      {source.url} ↗
+                                    </a>
+                                  </details>
+                                ),
+                              )}
+                            </section>
+                          )}
                         </>
                       )}
                     </>
@@ -259,11 +289,12 @@ export function Desktop({
             </button>
             <button
               type="button"
-              title="Web search"
+              title="Always search the web"
               aria-pressed={isWebSearchActive}
               onClick={() => setWebSearchActive(!isWebSearchActive)}
             >
               <Globe />
+              {isWebSearchActive ? "Web" : "Auto"}
             </button>
             <button type="button" onClick={settings}>
               {activeModel.includes("120") ? "GPT-OSS 120B" : "GPT-OSS 20B"}
