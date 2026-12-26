@@ -631,3 +631,23 @@
 .astra .evidence{border-top:1px solid #ffffff24;padding-top:14px;margin-top:14px}
 .astra .evidence summary,.astra .evidence a{color:var(--cyan)}
 .astra .evidence blockquote{padding:8px 12px;border-left:2px solid #68c3df;margin:10px 0;color:#c6daed}
+
+.astra .thread, .astra .bubble {
+  min-width: 0;
+  max-width: 100%;
+}
+.prose table.artha-table {
+  width: max-content;
+  min-width: 100%;
+  margin: 0;
+}
+.prose table.artha-table :is(th, td) {
+  min-width: 7rem;
+  max-width: min(22rem, 72vw);
+  padding: 0.8rem 1rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: normal;
+  vertical-align: top;
+  line-height: 1.6;
+}

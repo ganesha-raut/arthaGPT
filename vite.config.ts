@@ -1,4 +1,4 @@
-import { research } from './netlify/functions/web-search.mjs'
+import { reviewedSearch } from './netlify/functions/web-search.mjs'
 import { archive } from './netlify/functions/repository.mjs'
 import { complete } from './netlify/functions/chat.mjs'
 import { defineConfig, loadEnv } from 'vite'
@@ -36,7 +36,7 @@ const netlifyFunctionEmulator = () => ({
           if(functionName==='web-search'){
             if(req.method!=='POST'){res.statusCode=405;res.end();return}
             res.setHeader('Content-Type','application/json')
-            res.end(JSON.stringify(await research(JSON.parse(body))))
+            res.end(JSON.stringify(await reviewedSearch(JSON.parse(body), key, loadEnv(server.config.mode, server.config.root, 'CREW_'))))
             return
           }
           if (functionName === 'youtube-transcript' || functionName.startsWith('youtube-transcript?')) {

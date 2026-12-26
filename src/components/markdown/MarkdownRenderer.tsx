@@ -11,6 +11,43 @@ import { useChatStore } from '../../store/chatStore';
 
 import 'katex/dist/katex.min.css';
 
+function ScrollTable({ children, node: _node, ...props }: React.ComponentProps<'table'> & {node?: unknown}) {
+  const viewport = React.useRef<HTMLDivElement>(null);
+  const [limit, setLimit] = React.useState(0);
+  const [position, setPosition] = React.useState(0);
+  React.useLayoutEffect(() => {
+    const box = viewport.current!;
+    const measure = () => {
+      setLimit(Math.max(0, box.scrollWidth - box.clientWidth));
+      setPosition(box.scrollLeft);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(box);
+    observer.observe(box.firstElementChild!);
+    return () => observer.disconnect();
+  }, []);
+  return (
+    <div className="my-5 w-full min-w-0 max-w-full overflow-hidden rounded-xl border border-teal-300/20 bg-slate-950/30">
+      <div ref={viewport} className="overflow-x-auto overscroll-x-contain" tabIndex={0}
+        role="region" aria-label="Scrollable table" onScroll={e => setPosition(e.currentTarget.scrollLeft)}>
+        <table className="artha-table text-sm text-left text-zinc-300 border-collapse" {...props}>
+          {children}
+        </table>
+      </div>
+      {limit > 0 && (
+        <div className="flex items-center gap-3 px-3 text-teal-200 bg-slate-900/80">
+          <span aria-hidden="true">←</span>
+          <input type="range" aria-label="Scroll table horizontally" className="h-10 min-w-0 flex-1 accent-teal-300"
+            min={0} max={limit} value={Math.round(position)}
+            onChange={e => { viewport.current!.scrollLeft = e.currentTarget.valueAsNumber; }} />
+          <span aria-hidden="true">→</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
 interface MarkdownRendererProps {
   content: string;
 }
@@ -57,15 +94,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content }) =
     },
 
     // Tables
-    table({ children, ...props }: any) {
-      return (
-        <div className="overflow-x-auto my-5 border border-violet-500/20 rounded-xl bg-violet-950/10 shadow-lg">
-          <table className="w-full text-sm text-left text-zinc-300 border-collapse" {...props}>
-            {children}
-          </table>
-        </div>
-      );
-    },
+    table: ScrollTable,
     thead({ children, ...props }: any) {
       return <thead className="text-xs text-violet-300 uppercase bg-violet-900/30 border-b border-violet-700/30" {...props}>{children}</thead>;
     },

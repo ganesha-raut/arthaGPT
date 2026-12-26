@@ -40,6 +40,7 @@ export async function browseWeb(
   if (!response.ok) throw Error("Website tool HTTP " + response.status);
   return (await response.json()) as {
     sources: WebPage[];
+    review?: string;
     failures?: { host: string; reason: string }[];
   };
 }

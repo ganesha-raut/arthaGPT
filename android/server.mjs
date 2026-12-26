@@ -1,4 +1,4 @@
-import { research } from "./web-search.mjs";
+import { reviewedSearch } from "./web-search.mjs";
 import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync } from "node:fs";
 import { extname, resolve } from "node:path";
@@ -50,7 +50,7 @@ createServer(async (req, res) => {
       if (url.pathname.endsWith("/web-search"))
         return res
           .writeHead(200, { "Content-Type": "application/json" })
-          .end(JSON.stringify(await research(JSON.parse(data))));
+          .end(JSON.stringify(await reviewedSearch(JSON.parse(data), key)));
       const result = await complete(JSON.parse(data), key);
       return res
         .writeHead(result.status, { "Content-Type": "application/json" })

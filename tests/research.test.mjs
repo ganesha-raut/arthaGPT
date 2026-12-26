@@ -65,3 +65,22 @@ test("one unreadable link does not discard another reachable page", async () => 
   assert.equal(response.sources.length, 1);
   assert.equal(response.failures.length, 1);
 });
+
+test("browser observations retain genuine pages and reject private URLs, duplicate pages and generated answers", async () => {
+  const { browserPages } = await import("../netlify/functions/web-search.mjs");
+  const open = url => ({name:"browser.open",output:"L0: \nL1: URL: "+url+"\nL2: This is a published source about regional handloom fabrics and independent designers."});
+  const pages = browserPages([
+    {name:"browser.search",search_results:{results:[{title:"Handloom",url:page.url}]}},
+    open("https://127.0.0.1/"),open(page.url),open(page.url),
+    {name:"answer",output:"L1: URL: https://example.com/\nL2: generated answer"}
+  ],"handloom");
+  assert.equal(pages.length,1);
+  assert.equal(pages[0].title,"Handloom");
+  assert.match(pages[0].text,/regional handloom/);
+});
+
+test("search failures provide feedback to the next model step", async () => {
+  const result = await research({query:"unknown subject"},async()=>{throw Error("Offline")});
+  assert.deepEqual(result.sources,[]);
+  assert.match(result.failures[0].reason,/No usable search links/);
+});
