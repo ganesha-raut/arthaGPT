@@ -32,7 +32,9 @@ export function mode(prompt: string, force: boolean) {
   return {
     urls,
     run:
-      eligible && ((force && !workspace) || (automatic && (!!urls.length || web.test(prompt)))),
+      eligible &&
+      ((force && !workspace) ||
+        (automatic && (!!urls.length || web.test(prompt)))),
     automatic,
     workspace,
     blocked: force && !eligible,
@@ -97,11 +99,26 @@ export async function investigate(
         signal,
       });
       if (!r.ok) throw Error("Page request failed");
-      return (await r.json()) as { sources: Source[]; checkedAt: string };
+      return (await r.json()) as {
+        sources: Source[];
+        failures?: { host: string; reason: string }[];
+        checkedAt: string;
+      };
     }
     const data = await lookup(query, urls);
     const pages = data.sources;
-    await status("Read " + pages.length + " page(s) · checking evidence");
+    for (const failure of data.failures ?? [])
+      await status([failure.host, failure.reason].filter(Boolean).join(" · "));
+    if (urls.length && !pages.length) {
+      await status("No page content retrieved");
+      return fail(
+        mr
+          ? "दिलेल्या लिंकचा मजकूर मिळाला नाही. त्यामुळे पानावरची माहिती तपासता आली नाही. Activity मध्ये कारण पाहा."
+          : "I couldn't retrieve the linked page. Check Activity for the reason.",
+      );
+    }
+    if (pages.length)
+      await status("Read " + pages.length + " page(s) · checking evidence");
     const material = () =>
       JSON.stringify({
         question: prompt,
@@ -144,7 +161,7 @@ export async function investigate(
       return JSON.parse(text.replace(/^```(?:json)?\s*|\s*```$/g, ""));
     }
     const draft = pages.length ? await review() : { claims: [] };
-    await status("Cross-checking draft and matching quotes…");
+    if (pages.length) await status("Cross-checking draft and matching quotes…");
     let facts = pages.length
       ? supported((await review(JSON.stringify(draft))).claims, pages)
       : [];
@@ -173,7 +190,8 @@ export async function investigate(
       for (const source of followUp.sources)
         if (pages.length < 5 && !pages.some((p) => p.url === source.url))
           pages.push(source);
-      if (followUp.sources.length)
+      if (followUp.sources.length) {
+        await status("Checking evidence from the follow-up search…");
         facts = supported(
           (
             await review(
@@ -184,6 +202,7 @@ export async function investigate(
           ).claims,
           pages,
         );
+      }
     }
     if (!facts.length) return fail(warning);
     const answer = facts

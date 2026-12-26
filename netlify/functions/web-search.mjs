@@ -64,7 +64,15 @@ async function download(raw, signal, hops = 0) {
     !/^((text\/(html|plain))|application\/(json|xhtml\+xml))\b/i.test(type)
   ) {
     res.destroy();
-    throw Error("Page unavailable");
+    throw Error(
+      res.statusCode === 429
+        ? "Rate limited"
+        : res.statusCode >= 500
+          ? "Temporary server error"
+          : res.statusCode !== 200
+            ? "HTTP " + res.statusCode
+            : "Unsupported page format",
+    );
   }
   const chunks = [];
   let size = 0;
@@ -184,7 +192,18 @@ export async function research(input, fetchPage = download) {
   const query = String(input.query || "")
     .trim()
     .slice(0, 280);
-  const urls = (input.urls || []).slice(0, 3).map((u) => publicUrl(u).href);
+  const failures = [];
+  const requested = Array.isArray(input.urls) ? input.urls.slice(0, 3) : [];
+  const urls = [];
+  for (const raw of requested) {
+    try {
+      urls.push(publicUrl(raw).href);
+    } catch {
+      failures.push({ host: "", reason: "Public HTTPS link required" });
+    }
+  }
+  if (requested.length && !urls.length)
+    return { sources: [], failures, checkedAt: new Date().toISOString() };
   if (!urls.length && !query) throw Error("Missing question");
   const timeout = AbortSignal.timeout(13500);
   const load = async (url, ms) =>
@@ -224,10 +243,38 @@ export async function research(input, fetchPage = download) {
   const sources = [];
   async function collect(targets) {
     const results = await Promise.allSettled(
-      targets.map(async (url) => extract(await load(url, 5500), query)),
+      targets.map(async (url) => {
+        let page;
+        try {
+          page = await load(url, 4000);
+        } catch (error) {
+          const retryable =
+            error.name === "TimeoutError" ||
+            ["Temporary server error", "ECONNRESET", "EAI_AGAIN"].includes(
+              error.code || error.message,
+            );
+          if (!urls.length || !retryable || timeout.aborted) throw error;
+          page = await load(url, 4000);
+        }
+        return extract(page, query);
+      }),
     );
-    for (const result of results) {
-      if (result.status !== "fulfilled") continue;
+    for (const [index, result] of results.entries()) {
+      if (result.status !== "fulfilled") {
+        if (urls.length) {
+          const message = result.reason?.message || "";
+          const reason =
+            result.reason?.name === "TimeoutError"
+              ? "Timed out"
+              : /^(HTTP \d{3}|Rate limited|Temporary server error|Unsupported page format|No accessible text|Page too large|Public HTTPS pages only|Non-public host|Redirect limit)$/.test(
+                    message,
+                  )
+                ? message
+                : "Connection failed";
+          failures.push({ host: new URL(targets[index]).hostname, reason });
+        }
+        continue;
+      }
       const s = result.value,
         host = new URL(s.url).hostname.replace(/^www\./, "");
       if (
@@ -251,7 +298,7 @@ export async function research(input, fetchPage = download) {
     if (sources.length < 2 && !timeout.aborted)
       await collect(await wiki().catch(() => []));
   }
-  return { sources, checkedAt: new Date().toISOString() };
+  return { sources, failures, checkedAt: new Date().toISOString() };
 }
 export default async function handler(request) {
   if (request.method !== "POST") return new Response(null, { status: 405 });

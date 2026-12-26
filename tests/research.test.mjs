@@ -179,3 +179,36 @@ test("a failed search triggers a follow-up grounded in the original question", a
   assert.match(requests[1], /release.*official/);
   assert.equal(result.sources[0].url, page.url);
 });
+test("a failed direct read skips the model and reports the failure", async (t) => {
+  let requests = 0;
+  t.mock.method(globalThis, "fetch", async () => {
+    requests++;
+    return Response.json({
+      sources: [],
+      failures: [{ host: "example.org", reason: "HTTP 403" }],
+    });
+  });
+  const result = await investigate(
+    "Read https://example.org/",
+    ["https://example.org/"],
+    "model",
+    new AbortController().signal,
+    async () => {},
+  );
+  assert.equal(requests, 1);
+  assert.ok(result.trace.includes("example.org · HTTP 403"));
+  assert.ok(!result.trace.some((s) => s.includes("Cross-checking")));
+});
+test("a temporary direct read failure can recover without losing other links", async () => {
+  let attempts = 0;
+  const response = await research(
+    { urls: ["http://invalid.example", page.url] },
+    async () => {
+      if (++attempts === 1) throw new DOMException("timeout", "TimeoutError");
+      return page;
+    },
+  );
+  assert.equal(attempts, 2);
+  assert.equal(response.sources.length, 1);
+  assert.equal(response.failures.length, 1);
+});
