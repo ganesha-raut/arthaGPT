@@ -63,7 +63,7 @@ export function LandingPage({ onGetStarted }: LandingPageProps) {
 
   const whyUs = [
     { title: "Smart AI", desc: "Powered by GPT-OSS 120B via Groq." },
-    { title: "Privacy First", desc: "All conversations and files are kept 100% private." },
+    { title: "Privacy First", desc: "Manage saved memories on this device." },
     { title: "Multiple AI Models", desc: "Select and switch between models to fit your tasks." },
     { title: "Fast Responses", desc: "Optimized database batches remove annoying UI lag." },
     { title: "Professional UI", desc: "Clean layout inspired by Apple and Vercel dashboards." },
@@ -77,7 +77,7 @@ export function LandingPage({ onGetStarted }: LandingPageProps) {
     },
     {
       q: "Is my data secure?",
-      a: "Yes, 100%. Artha GPT runs local database stores using Dexie.js inside your browser. No message histories or profile configurations are sent to external cloud databases."
+      a: "Chat history lives in this browser. Your messages and selected context go to AI providers. Manage saved facts in Settings → Memory."
     },
     {
       q: "Can I generate and run code?",
@@ -269,7 +269,7 @@ export function LandingPage({ onGetStarted }: LandingPageProps) {
         <div className="max-w-3xl mx-auto space-y-4 mb-20">
           <h2 className="text-3xl sm:text-5xl font-bold tracking-tight text-white">Why Artha GPT?</h2>
           <p className="text-zinc-400 text-sm sm:text-base leading-relaxed">
-            Engineered with deep focus on speed, design, and local browser encryption.
+            Engineered with deep focus on speed, design, and local browser storage.
           </p>
         </div>
 

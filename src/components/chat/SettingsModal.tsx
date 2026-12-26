@@ -4,6 +4,8 @@ import { useChatStore } from '../../store/chatStore';
 import { db } from '../../database/db';
 import { useLiveQuery } from 'dexie-react-hooks';
 
+import { saveFact } from '../../utils/contextEngine';
+
 interface SettingsModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -19,7 +21,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
     updateSetting,
   } = useChatStore();
 
-  const [activeTab, setActiveTab] = useState<'model' | 'profile' | 'system'>('model');
+  const [activeTab, setActiveTab] = useState<'model' | 'profile' | 'memory' | 'system'>('model');
   const [localSystemPrompt, setLocalSystemPrompt] = useState(systemPrompt);
   const [localUserBio, setLocalUserBio] = useState(userBio);
   const [localPinnedInstructions, setLocalPinnedInstructions] = useState(pinnedInstructions);
@@ -27,7 +29,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
   const [localModel, setLocalModel] = useState(activeModel);
 
   // Read memories dynamically
-  const memories = useLiveQuery(() => db.memory.toArray());
+  const showMemory = isOpen && activeTab === 'memory';
+  const memories = useLiveQuery(() => showMemory ? db.memory.orderBy('createdAt').reverse().toArray() : [], [showMemory]);
+  const enabled = useLiveQuery(async () => (await db.settings.get('memoryEnabled'))?.value !== false);
+  const [filter, setFilter] = useState('');
+  const matches = (memories ?? []).filter(m => (m.category+' '+m.key+' '+m.value).toLowerCase().includes(filter.trim().toLowerCase()));
 
   useEffect(() => {
     if (isOpen) {
@@ -67,12 +73,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-zinc-950/80 backdrop-blur-sm animate-fade-in select-none">
-      <div className="w-full max-w-3xl h-[560px] bg-zinc-900 border border-zinc-800 rounded-2xl overflow-hidden shadow-2xl flex flex-col md:flex-row">
+      <div className="w-full max-w-3xl h-[560px] max-h-[92dvh] bg-zinc-900 border border-zinc-800 rounded-2xl overflow-hidden shadow-2xl flex flex-col md:flex-row">
         
         {/* Left Sidebar Tabs */}
-        <div className="w-full md:w-56 bg-zinc-950 border-r border-zinc-800/80 p-4 flex flex-row md:flex-col gap-1 overflow-x-auto md:overflow-x-visible">
+        <div className="shrink-0 w-full md:w-56 bg-zinc-950 border-r border-zinc-800/80 p-4 flex flex-row md:flex-col gap-1 overflow-x-auto md:overflow-x-visible">
           <div className="hidden md:block text-xs font-semibold text-zinc-500 uppercase tracking-wider mb-4 px-2">Settings</div>
           
+          <button onClick={() => setActiveTab('memory')}
+            className={`flex items-center gap-2 px-3 py-2 rounded-xl text-sm shrink-0 ${showMemory ? 'bg-zinc-800 text-white' : 'text-zinc-400'}`}>
+            <Database size={16}/> Memory
+          </button>
           <button
             onClick={() => setActiveTab('model')}
             className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium transition-all cursor-pointer whitespace-nowrap ${
@@ -113,7 +123,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
             <h3 className="text-base font-bold text-zinc-100 capitalize">
               {activeTab === 'model' && 'AI Model Configurations'}
               {activeTab === 'profile' && 'User Biography & Custom Persona'}
-              {activeTab === 'memory' && 'Agentic Local Memory Engine'}
+              {activeTab === 'memory' && 'Saved memories'}
               {activeTab === 'system' && 'Developer & System Configs'}
             </h3>
             <button onClick={onClose} className="p-1 rounded-lg hover:bg-zinc-800 text-zinc-400 hover:text-zinc-200 cursor-pointer">
@@ -194,10 +204,44 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
               </div>
             )}
 
-{activeTab === 'system' && (
+            {showMemory && (
+              <div className="space-y-4 text-sm">
+                <label className="flex items-center justify-between font-medium">
+                  Use saved memories across chats
+                  <input type="checkbox" className="size-5 accent-teal-400" checked={enabled === true}
+                    disabled={enabled === undefined}
+                    onChange={e => db.settings.put({key:'memoryEnabled', value:e.target.checked})}/>
+                </label>
+                <p className="text-xs text-zinc-400 leading-relaxed">
+                  Changes apply immediately. Ask “Remember my name is Ganesh” to save a fact.
+                  Turning memory off keeps saved facts on this device and stops using or adding them.
+                  Current chat history, bio and pinned instructions still apply. Selected context goes to Groq.
+                </p>
+                <input aria-label="Search memories" placeholder="Search memories" value={filter}
+                  className="w-full rounded-lg bg-zinc-950 p-3" onChange={e => setFilter(e.target.value)}/>
+                <p className="text-xs text-zinc-400">{matches.length ? `Showing ${Math.min(50,matches.length)} of ${matches.length}` : 'No matching memories'}</p>
+                {matches.slice(0,50).map(m => (
+                  <div key={m.id} className="rounded-xl bg-zinc-950 p-3 space-y-2 break-words">
+                    <p className="text-xs text-teal-300">{m.category} · {m.key}</p>
+                    <p>{m.value}</p>
+                    <div className="flex gap-5">
+                      <button className="py-1" onClick={async () => {
+                        const value = prompt('Edit memory', m.value);
+                        if (value !== null && !await saveFact({...m,value,createdAt:Date.now()}))
+                          alert('Use a short, non-sensitive value (1–240 characters).');
+                      }}>Edit</button>
+                      <button className="text-red-300 py-1 flex items-center gap-1" onClick={() => {
+                        if (confirm('Delete this saved memory?')) handleDeleteMemory(m.id);
+                      }}><Trash2 size={14}/>Delete</button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+            {activeTab === 'system' && (
               <div className="space-y-6">
                 <p className="text-xs text-zinc-400 leading-relaxed">
-                  Artha GPT runs 100% locally. The messages, chats, folders, memory, and configurations are stored in your browser's IndexedDB. No server database is used.
+                  Chats and memory are saved in this browser. Your request and selected context are sent to AI providers for processing.
                 </p>
 
                 <div className="p-4 rounded-xl border border-red-500/20 bg-red-950/10 flex items-start gap-3">

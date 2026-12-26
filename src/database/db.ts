@@ -21,6 +21,10 @@ export class AstraGPTDatabase extends Dexie {
       cache: 'key, expiresAt',
       artifacts: 'id, chatId, type, updatedAt',
     });
+    this.version(2).stores({
+      messages: 'id, chatId, role, createdAt, [chatId+createdAt]',
+      memory: 'id, category, key, createdAt, [category+key]'
+    });
   }
 }
 

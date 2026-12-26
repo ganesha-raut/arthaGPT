@@ -184,26 +184,22 @@ export default function App() {
   };
 
   // Main AI response generator — clean, no streaming, no canvas
-  const triggerGeneration = async (chatId: string, userPrompt: string, appendToMessageId?: string) => {
+  const triggerGeneration = async (chatId: string, userPrompt: string, currentId: string) => {
     setStreaming(true);
     const controller = new AbortController();
     setAbortController(controller);
 
-    let assistantMessageId = appendToMessageId;
-
-    if (!assistantMessageId) {
-      assistantMessageId = `msg-${Math.random().toString(36).substring(2, 11)}`;
-      await db.messages.add({
-        id: assistantMessageId,
-        chatId,
-        role: 'assistant',
-        content: '',
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-        status: 'streaming',
-        model: activeModel,
-      });
-    }
+    const assistantMessageId = `msg-${Math.random().toString(36).substring(2, 11)}`;
+    await db.messages.add({
+      id: assistantMessageId,
+      chatId,
+      role: 'assistant',
+      content: '',
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      status: 'streaming',
+      model: activeModel,
+    });
 
     let searchResults = '';
     
@@ -261,9 +257,8 @@ export default function App() {
     const startTime = Date.now();
 
     try {
-      const context = await buildContext(chatId, promptWithSearch, effectiveSystemPrompt, userBio, pinnedInstructions);
+      const context = await buildContext(chatId, promptWithSearch, effectiveSystemPrompt, userBio, pinnedInstructions, currentId, userPrompt);
 
-      const apiStartTime = Date.now();
       let fullResponseText = '';
 
       const response = await fetch('/.netlify/functions/chat', {
@@ -286,54 +281,7 @@ export default function App() {
       fullResponseText = data.choices?.[0]?.message?.content || '';
       if (!fullResponseText) throw new Error('Empty response from server')
 
-      const apiEndTime = Date.now();
-      const apiCallDuration = apiEndTime - apiStartTime;
-
-      // Target duration: exactly 30% of generation time, bounded between 300ms and 1500ms to remain rapid
-      const targetDuration = Math.max(300, Math.min(1500, apiCallDuration * 0.3));
-
-      const cleanedText = await processMemoryMarkers(fullResponseText);
-      const words = cleanedText.split(' ');
-      
-      let accumulated = '';
-      const isLongOrCode = cleanedText.length > 500 || cleanedText.includes('```');
-
-      if (isLongOrCode) {
-        // Write immediately in one single batch to prevent UI lag on heavy code/markdown rendering!
-        await db.messages.update(assistantMessageId, {
-          content: cleanedText,
-          updatedAt: Date.now()
-        });
-      } else {
-        // Light animation for short conversational answers
-        const totalUpdates = Math.min(words.length, 8);
-        const wordsPerUpdate = Math.max(1, Math.ceil(words.length / totalUpdates));
-        const delayPerUpdate = Math.max(25, Math.floor(targetDuration / totalUpdates));
-
-        for (let i = 0; i < words.length; i += wordsPerUpdate) {
-          if (controller.signal.aborted) break;
-
-          // If tab is hidden, write everything instantly and break
-          if (document.hidden) {
-            accumulated = cleanedText;
-            await db.messages.update(assistantMessageId, {
-              content: accumulated,
-              updatedAt: Date.now()
-            });
-            break;
-          }
-
-          const chunk = words.slice(i, i + wordsPerUpdate).join(' ');
-          accumulated += (accumulated ? ' ' : '') + chunk;
-
-          await db.messages.update(assistantMessageId, {
-            content: accumulated,
-            updatedAt: Date.now()
-          });
-          
-          await new Promise(r => setTimeout(r, delayPerUpdate));
-        }
-      }
+      const cleanedText = await processMemoryMarkers(fullResponseText, userPrompt, context.enabled);
 
       const generationTime = Date.now() - startTime;
       const tokenCount = estimateTokens(cleanedText);
@@ -438,7 +386,7 @@ export default function App() {
       return;
     }
 
-    await triggerGeneration(activeChatId, content);
+    await triggerGeneration(activeChatId, content, userMessageId);
   };
 
   const handleStopGeneration = () => {
@@ -450,7 +398,7 @@ export default function App() {
     await db.messages.delete(failedMessageId);
     const remaining = await db.messages.where('chatId').equals(activeChatId).sortBy('createdAt');
     const lastUserMsg = [...remaining].reverse().find(m => m.role === 'user');
-    if (lastUserMsg) await triggerGeneration(activeChatId, lastUserMsg.content);
+    if (lastUserMsg) await triggerGeneration(activeChatId, lastUserMsg.content, lastUserMsg.id);
   };
 
   if (currentView === 'home') {
