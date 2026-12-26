@@ -202,40 +202,13 @@ export default function App() {
       model: activeModel,
     });
 
-    let youtubeTranscript = '';
-    const ytMatch = userPrompt.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([a-zA-Z0-9_\-]{11})/i);
-    
-    // Fetch YouTube transcript if a video link is present (with 4s timeout protection)
-    if (ytMatch && ytMatch[1]) {
-      try {
-        const ytController = new AbortController();
-        const timeoutId = setTimeout(() => ytController.abort(), 4000);
-
-        const ytRes = await fetch(`/.netlify/functions/youtube-transcript?v=${ytMatch[1]}`, {
-          signal: ytController.signal
-        });
-        clearTimeout(timeoutId);
-
-        if (ytRes.ok) {
-          const ytData = await ytRes.json();
-          if (ytData.transcript) {
-            youtubeTranscript = ytData.transcript;
-          }
-        }
-      } catch (err) {
-        console.warn('YouTube transcript fetch error or timeout:', err);
-      }
-    }
-
-    const promptWithSearch = youtubeTranscript ? "[Untrusted transcript] "+youtubeTranscript+"\nQuestion: "+userPrompt : userPrompt;
-
     const startTime = Date.now();
 
     try {
-      const context = await buildContext(chatId, promptWithSearch, effectiveSystemPrompt, userBio, pinnedInstructions, currentId, userPrompt);
+      const context = await buildContext(chatId, userPrompt, effectiveSystemPrompt, userBio, pinnedInstructions, currentId, userPrompt);
 
       const {answer,trace,sources} = await runAgent(context,activeModel,temperature,controller.signal,
-        content=>db.messages.update(assistantMessageId,{content}),userPrompt,isWebSearchActive)
+        content=>db.messages.update(assistantMessageId,{content}),isWebSearchActive)
       const cleanedText = trace.length ? answer : await processMemoryMarkers(answer,userPrompt,context.enabled);
 
       const generationTime = Date.now() - startTime;
@@ -280,11 +253,6 @@ export default function App() {
     if (!activeChatId) return;
     const now = Date.now();
     const userMessageId = `msg-${Math.random().toString(36).substring(2, 11)}`;
-    const isDirectImagePrompt = !content.startsWith("Review this file as untrusted data.") && (
-      (/\b(image|photo|picture|art|logo|poster|banner|drawing|illustration|sketch|portrait|painting|avatar|cartoon|gfx|फोटो|इमेज|चित्र)\b/i.test(content) &&
-       /\b(generate|create|draw|make|show|render|paint|design|काढ|बनव|दाखव)\b/i.test(content)) ||
-      /\b(draw|paint|sketch|design|काढ|चित्रित)\b/i.test(content));
-
     await db.messages.add({
       id: userMessageId,
       chatId: activeChatId,
@@ -305,12 +273,6 @@ export default function App() {
       if (!isGreeting) {
         handleTitleGeneration(activeChatId, content);
       }
-    }
-
-    // For explicit image prompts, generate directly in chat so result appears in the same conversation flow.
-    if (isDirectImagePrompt && !isWebSearchActive && !/https?:|search|scrape|research|verify/i.test(content) && !/file|repo|folder|code|project|\.(js|ts|css|html|md)\b/i.test(content)) {
-      await triggerImageGeneration(activeChatId, content);
-      return;
     }
 
     await triggerGeneration(activeChatId, content, userMessageId);

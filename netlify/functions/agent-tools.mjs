@@ -1,12 +1,16 @@
 const str = { type: "string" };
 const specs = {
   web_search: [
-    "Look up externally verifiable facts, research, news, changing information and source requests using the current public question. Never use for personal data or local files.",
-    {},
+    "Search public websites. Give a concise query based on the user's actual intent. Refine it after weak results. Returns read source passages and URLs.",
+    { query: str },
   ],
   read_page: [
-    "Read and extract information from public HTTPS URLs in the current user question.",
-    {},
+    "Read the exact public HTTPS page supplied by the user or found in search. For an overview use an empty focus. Use a focused query or advance offset to read another part of a long page. Look at the section headings to decide what to read next.",
+    { url: str, focus: str, offset: { type: "integer" } },
+  ],
+  video_transcript: [
+    "Get the transcript of a public YouTube video when relevant to the request. Use the video ID, not the URL.",
+    { id: str },
   ],
   list: ["List a workspace directory. Empty path is root.", { path: str }],
   find: [

@@ -3,10 +3,9 @@ import assert from "node:assert/strict";
 import {
   publicAddress,
   publicUrl,
-  extract,
   research,
 } from "../netlify/functions/web-search.mjs";
-import { mode, supported, investigate } from "../src/os/research.ts";
+import { normalizeLink } from "../src/os/research.ts";
 const page = {
   url: "https://example.org/article",
   type: "text/html",
@@ -32,183 +31,37 @@ test("private and unsafe addresses are excluded", () => {
   ])
     assert.equal(publicAddress(address), false);
 });
-test("select web and protect local work", () => {
-  for (const query of [
-    "आजचे हवामान",
-    "aaj kay news ahe",
-    "https://example.org",
-    "latest release",
-  ])
-    assert.ok(mode(query, false).run);
-  for (const query of [
-    "search file notes.txt",
-    "web search password abc",
-    "my folder",
-    "offline only latest news",
-  ])
-    assert.ok(!mode(query, false).run);
-});
-test("no scripts, menus or invented quotes", () => {
-  const src = extract(page, "release");
-  assert.doesNotMatch(src.text, /secret|Menu/);
-  const row = {
-    source: 1,
-    quote: "Release date is 1 June 2025",
-    claim: "June release",
-  };
+test("remove stray copy characters and preserve encoded URL paths", () => {
+  const expected = "https://react.dev/blog/2024/12/05/react-19";
+  for (const suffix of ["�", "%EF%BF%BD", "\u200b"]) {
+    assert.equal(normalizeLink(expected + suffix), expected);
+    assert.equal(publicUrl(expected + suffix).href, expected);
+  }
   assert.equal(
-    supported(
-      [
-        row,
-        { ...row, source: 2 },
-        { ...row, quote: "Release date is 2 June 2025" },
-      ],
-      [src],
-    ).length,
-    1,
+    normalizeLink("https://example.org/a%20b?q=x"),
+    "https://example.org/a%20b?q=x",
   );
 });
-test("fetch actual pages and discard inaccessible results", async () => {
-  const result = await research({ query: "release" }, async (url) =>
-    url.includes("search.brave.com")
-      ? {
-          body: '<div data-type="web"><a href="https://example.org/article">read</a></div>',
-        }
-      : page,
-  );
-  assert.equal(result.sources.length, 1);
-  const none = await research({ urls: [page.url] }, async () => {
-    throw Error();
-  });
-  assert.equal(none.sources.length, 0);
+test("page reading exposes headings and supports reading beyond the opening", async () => {
+  const body =
+    "<title>News</title><main><h1>Release</h1><p>" +
+    "intro ".repeat(600) +
+    "</p><h2>Late detail</h2><p>This is evidence that only appears later.</p><script>hidden text</script></main>";
+  const fetchPage = async () => ({ ...page, body });
+  const first = (await research({ urls: [page.url] }, fetchPage)).sources[0];
+  assert.ok(first.headings.includes("Late detail"));
+  assert.ok(first.nextOffset > 0);
+  const second = (
+    await research({ urls: [page.url], offset: first.nextOffset }, fetchPage)
+  ).sources[0];
+  assert.match(second.text, /evidence that only appears later/);
+  assert.doesNotMatch(second.text, /hidden text/);
 });
-test("audit pass can reject the draft", async (t) => {
-  let i = 0;
-  t.mock.method(globalThis, "fetch", async () =>
-    Response.json(
-      i++ === 0
-        ? { sources: [extract(page, "date")] }
-        : {
-            choices: [
-              {
-                message: {
-                  content: JSON.stringify({
-                    claims: [
-                      {
-                        source: 1,
-                        quote:
-                          i === 2
-                            ? "Release date is 1 June 2025"
-                            : "invented evidence",
-                        claim: "June release",
-                      },
-                    ],
-                  }),
-                },
-              },
-            ],
-          },
-    ),
-  );
-  const result = await investigate(
-    "latest release",
-    [page.url],
-    "model",
-    new AbortController().signal,
-    async () => {},
-  );
-  assert.equal(i, 3);
-  assert.equal(result.sources.length, 1);
-  assert.doesNotMatch(result.answer, /June release/);
-});
-test("recognize public domains and reject unsupported numbers", () => {
-  assert.equal(
-    mode("example.com website vacha", false).urls[0],
-    "https://example.com",
-  );
-  const src = extract(page, "release");
-  assert.equal(
-    supported(
-      [
-        {
-          source: 1,
-          quote: "Release date is 1 June 2025",
-          claim: "Release in 2027",
-        },
-      ],
-      [src],
-    ).length,
-    0,
-  );
-});
-test("a failed search triggers a follow-up grounded in the original question", async (t) => {
-  const requests = [];
-  const source = extract(page, "release");
-  t.mock.method(globalThis, "fetch", async (url, opts) => {
-    const body = JSON.parse(opts.body);
-    if (url.endsWith("web-search")) {
-      requests.push(body.query);
-      return Response.json({ sources: requests.length === 1 ? [] : [source] });
-    }
-    return Response.json({
-      choices: [
-        {
-          message: {
-            content: JSON.stringify({
-              claims: [
-                {
-                  source: 1,
-                  claim: "June release",
-                  quote: "Release date is 1 June 2025",
-                },
-              ],
-            }),
-          },
-        },
-      ],
-    });
-  });
-  const result = await investigate(
-    "latest release",
-    [],
-    "model",
-    new AbortController().signal,
-    async () => {},
-  );
-  assert.equal(requests.length, 2);
-  assert.match(requests[1], /release.*official/);
-  assert.equal(result.sources[0].url, page.url);
-});
-test("a failed direct read skips the model and reports the failure", async (t) => {
-  let requests = 0;
-  t.mock.method(globalThis, "fetch", async () => {
-    requests++;
-    return Response.json({
-      sources: [],
-      failures: [{ host: "example.org", reason: "HTTP 403" }],
-    });
-  });
-  const result = await investigate(
-    "Read https://example.org/",
-    ["https://example.org/"],
-    "model",
-    new AbortController().signal,
-    async () => {},
-  );
-  assert.equal(requests, 1);
-  assert.ok(result.trace.includes("example.org · HTTP 403"));
-  assert.ok(!result.trace.some((s) => s.includes("Cross-checking")));
-});
-test("a temporary direct read failure can recover without losing other links", async () => {
-  let attempts = 0;
+test("one unreadable link does not discard another reachable page", async () => {
   const response = await research(
     { urls: ["http://invalid.example", page.url] },
-    async () => {
-      if (++attempts === 1) throw new DOMException("timeout", "TimeoutError");
-      return page;
-    },
+    async () => page,
   );
-  assert.equal(attempts, 2);
   assert.equal(response.sources.length, 1);
   assert.equal(response.failures.length, 1);
 });

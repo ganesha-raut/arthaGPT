@@ -4,7 +4,13 @@ import ipaddr from "ipaddr.js";
 import { parse } from "parse5";
 
 export function publicUrl(raw) {
-  const url = new URL(raw);
+  const url = new URL(
+    typeof raw === "string"
+      ? raw
+          .replace(/[\u200b-\u200d\u2060\ufeff]/gu, "")
+          .replace(/(?:\uFFFD|%EF%BF%BD)+$/giu, "")
+      : raw,
+  );
   if (
     url.protocol !== "https:" ||
     url.username ||
@@ -111,7 +117,7 @@ function content(node) {
   });
   return texts.join(" ").replace(/\s+/g, " ").trim();
 }
-export function extract(page, query) {
+export function extract(page, query, offset = 0, direct = false) {
   const tree = parse(page.body);
   let title = "",
     main;
@@ -132,21 +138,65 @@ export function extract(page, query) {
   const terms = [
     ...new Set(query.toLowerCase().match(/[\p{L}\p{M}\d]{3,}/gu) || []),
   ].slice(0, 25);
-  const chunks = text.match(/[\s\S]{1,520}/gu) || [];
-  const picks = chunks
-    .map((chunk, i) => ({
+  const headings = [];
+  const sections = [];
+  let section;
+  walk(main || tree, (n) => {
+    if (/^h[1-4]$/.test(n.tagName || "") && headings.length < 30) {
+      const label = content(n).slice(0, 110);
+      headings.push(label);
+      section = { label, text: "" };
+      sections.push(section);
+    } else if (
+      section &&
+      ["p", "li"].includes(n.tagName) &&
+      section.text.length < 450
+    ) {
+      section.text += (section.text ? " " : "") + content(n);
+      return false;
+    }
+  });
+  const chunks = text.match(/\S[\s\S]{0,519}(?:\s|$)|\S+/gu) || [];
+  const nextOffset = Math.min(text.length, offset + 2400);
+  const previews = sections
+    .filter((s) => s.text.length > 55)
+    .map((s, i) => ({
+      s,
       i,
-      score:
-        terms.filter((t) => chunk.toLowerCase().includes(t)).length +
-        (i === 0 ? 2 : 0),
+      score: terms.filter((t) =>
+        (s.label + " " + s.text).toLowerCase().includes(t),
+      ).length,
     }))
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 4)
+    .sort((a, b) => b.score - a.score || a.i - b.i)
+    .slice(0, 6)
     .sort((a, b) => a.i - b.i);
+  const selection =
+    offset > 0
+      ? text.slice(offset, nextOffset)
+      : direct && previews.length >= 3
+        ? previews
+            .map(({ s }) => s.label + "\n" + s.text.slice(0, 320))
+            .join("\n\n")
+        : chunks
+            .map((chunk, i) => ({
+              chunk,
+              i,
+              score:
+                terms.filter((t) => chunk.toLowerCase().includes(t)).length +
+                (i === 0 ? 0.5 : 0),
+            }))
+            .sort((a, b) => b.score - a.score || a.i - b.i)
+            .slice(0, direct ? 5 : 2)
+            .sort((a, b) => a.i - b.i)
+            .map((r) => r.chunk.trim())
+            .join(" … ");
   return {
     title: (title || new URL(page.url).hostname).slice(0, 140),
     url: page.url,
-    text: picks.map((p) => chunks[p.i]).join(" … "),
+    text: selection,
+    ...(direct
+      ? { headings, nextOffset: nextOffset < text.length ? nextOffset : null }
+      : {}),
   };
 }
 export function links(body) {
@@ -192,6 +242,9 @@ export async function research(input, fetchPage = download) {
   const query = String(input.query || "")
     .trim()
     .slice(0, 280);
+  const offset = Number.isInteger(input.offset)
+    ? Math.max(0, Math.min(120000, input.offset))
+    : 0;
   const failures = [];
   const requested = Array.isArray(input.urls) ? input.urls.slice(0, 3) : [];
   const urls = [];
@@ -256,7 +309,7 @@ export async function research(input, fetchPage = download) {
           if (!urls.length || !retryable || timeout.aborted) throw error;
           page = await load(url, 4000);
         }
-        return extract(page, query);
+        return extract(page, query, offset, urls.length > 0);
       }),
     );
     for (const [index, result] of results.entries()) {
