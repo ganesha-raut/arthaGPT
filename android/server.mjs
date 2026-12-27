@@ -5,10 +5,12 @@ import { extname, resolve } from "node:path";
 import { spawn } from "node:child_process";
 import { device, launch } from "./device.mjs";
 import { archive } from "./repository.mjs";
-import { complete } from "./chat.mjs";
+import { complete, catalog } from "./chat.mjs";
 const root = resolve("dist");
 const key = process.env.GROQ_API_KEY;
 delete process.env.GROQ_API_KEY;
+const gatewayKey = process.env.ARTHA_API_KEY;
+delete process.env.ARTHA_API_KEY;
 const types = {
   ".html": "text/html",
   ".js": "text/javascript",
@@ -28,6 +30,8 @@ createServer(async (req, res) => {
       return res.writeHead(403).end();
     res.setHeader("X-Frame-Options", "DENY");
     const url = new URL(req.url, "http://localhost");
+    if (url.pathname === "/.netlify/functions/chat" && req.method === "GET")
+      return res.writeHead(200,{"Content-Type":"application/json"}).end(JSON.stringify(await catalog(gatewayKey,key)));
     if (url.pathname === "/device") return await device(req, res);
     if (url.pathname === "/.netlify/functions/repository") {
       const r = await archive(url.searchParams.get("repo") || "");
@@ -51,7 +55,12 @@ createServer(async (req, res) => {
         return res
           .writeHead(200, { "Content-Type": "application/json" })
           .end(JSON.stringify(await reviewedSearch(JSON.parse(data), key)));
-      const result = await complete(JSON.parse(data), key);
+      const result = await complete(JSON.parse(data), key, gatewayKey);
+      if (result.type) {
+        res.writeHead(200,{"Content-Type":result.type});
+        for await (const chunk of result.body) res.write(chunk);
+        return res.end();
+      }
       return res
         .writeHead(result.status, { "Content-Type": "application/json" })
         .end(result.body);

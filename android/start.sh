@@ -10,4 +10,7 @@ fi
 read -rs -p "Groq API key (Enter for files only): " GROQ_API_KEY
 echo
 export GROQ_API_KEY
+read -rs -p "Ganesh Raut API key (optional): " ARTHA_API_KEY
+echo
+export ARTHA_API_KEY
 exec node server.mjs

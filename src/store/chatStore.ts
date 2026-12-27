@@ -90,6 +90,8 @@ interface ChatState {
   currentInput: string;
   selectedTemplate: Template | null;
   activeModel: string;
+  catalog: {gateway: string[]; groq: string[]; error?: string};
+  refreshModels: () => Promise<void>;
   systemPrompt: string;
   userBio: string;
   temperature: number;
@@ -128,6 +130,20 @@ export const useChatStore = create<ChatState>((set) => ({
   currentInput: '',
   selectedTemplate: null,
   activeModel: 'openai/gpt-oss-120b',
+  catalog: {gateway: [],groq: ['openai/gpt-oss-120b','openai/gpt-oss-20b']},
+  refreshModels: async () => {
+    try {
+      const response = await fetch('/.netlify/functions/chat',{cache:'no-store',signal:AbortSignal.timeout(15000)});
+      if (!response.ok) throw Error();
+      const catalog = await response.json();
+      if (!Array.isArray(catalog.gateway) || !Array.isArray(catalog.groq)) throw Error();
+      const choice = (await db.settings.get('selectedChatModel'))?.value;
+      const selected = [...catalog.gateway,...catalog.groq].includes(choice) ? choice : catalog.preferred;
+      set({catalog, ...(selected ? {activeModel:selected} : {})});
+    } catch {
+      set(state=>({catalog:{...state.catalog,error:'Model list unavailable'}}));
+    }
+  },
   systemPrompt: 'You are Artha GPT, a warm, extremely friendly, and conversational AI assistant. Speak like ChatGPT and Gemini.',
   userBio: '',
   temperature: 0.7,
@@ -160,7 +176,7 @@ export const useChatStore = create<ChatState>((set) => ({
       const personaSet = await db.settings.get('activePersonaId');
 
       set({
-        activeModel: activeModelSet?.value === 'openai/gpt-oss-20b' ? activeModelSet.value : 'openai/gpt-oss-120b',
+        activeModel: activeModelSet?.value || 'openai/gpt-oss-120b',
         systemPrompt: systemPromptSet?.value ?? 'You are Artha GPT, a warm, smart, helpful AI assistant.',
         userBio: userBioSet?.value ?? '',
         temperature: temperatureSet?.value ?? 0.7,
@@ -174,6 +190,7 @@ export const useChatStore = create<ChatState>((set) => ({
 
   updateSetting: async (key, value) => {
     try {
+      if (key === 'activeModel') await db.settings.put({key:'selectedChatModel',value});
       await db.settings.put({ key, value });
       set({ [key]: value } as unknown as Partial<ChatState>);
     } catch (error) {

@@ -13,7 +13,7 @@ interface SettingsModalProps {
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose }) => {
   const {
-    activeModel,
+    activeModel, catalog, refreshModels,
     systemPrompt,
     userBio,
     temperature,
@@ -138,10 +138,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                 
                 <label className="block text-sm text-zinc-300">Chat model
                   <select className="block w-full bg-zinc-900 p-2 rounded mt-2" value={localModel} onChange={e => setLocalModel(e.target.value)}>
-                    <option value="openai/gpt-oss-120b">GPT-OSS 120B · Reasoning</option>
-                    <option value="openai/gpt-oss-20b">GPT-OSS 20B · Quick replies</option>
+                    {catalog.gateway.length > 0 && <optgroup label="Ganesh Raut API">
+                      {catalog.gateway.map(id => <option value={id} key={id}>{id}</option>)}
+                    </optgroup>}
+                    {catalog.groq.length > 0 && <optgroup label="Groq">
+                      {catalog.groq.map(id => <option value={id} key={id}>{id}</option>)}
+                    </optgroup>}
                   </select>
                 </label>
+                <div className="flex justify-between gap-2 text-xs text-zinc-400">
+                  <span>{catalog.error || (catalog.gateway.length ? catalog.gateway.length + ' models · Ganesh Raut API' : 'Ganesh Raut API key missing on server')}</span>
+                  <button type="button" className="text-teal-300" onClick={() => void refreshModels()}>Refresh</button>
+                </div>
                 {/* Temperature Slider */}
                 <div>
                   <div className="flex items-center justify-between mb-1">
@@ -215,7 +223,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                 <p className="text-xs text-zinc-400 leading-relaxed">
                   Changes apply immediately. Ask “Remember my name is Ganesh” to save a fact.
                   Turning memory off keeps saved facts on this device and stops using or adding them.
-                  Current chat history, bio and pinned instructions still apply. Selected context goes to Groq.
+                  Current chat history, bio and pinned instructions still apply. Selected context goes to the selected chat provider. Web search may use Groq.
                 </p>
                 <input aria-label="Search memories" placeholder="Search memories" value={filter}
                   className="w-full rounded-lg bg-zinc-950 p-3" onChange={e => setFilter(e.target.value)}/>

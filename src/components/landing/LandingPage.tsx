@@ -62,7 +62,7 @@ export function LandingPage({ onGetStarted }: LandingPageProps) {
   ];
 
   const whyUs = [
-    { title: "Smart AI", desc: "Powered by GPT-OSS 120B via Groq." },
+    { title: "Smart AI", desc: "Select a chat model in Settings." },
     { title: "Privacy First", desc: "Manage saved memories on this device." },
     { title: "Multiple AI Models", desc: "Select and switch between models to fit your tasks." },
     { title: "Fast Responses", desc: "Optimized database batches remove annoying UI lag." },
@@ -89,7 +89,7 @@ export function LandingPage({ onGetStarted }: LandingPageProps) {
     },
     {
       q: "Which AI models are supported?",
-      a: "Artha GPT uses GPT-OSS 120B by default. Choose GPT-OSS 20B in Settings for quick replies."
+      a: "Settings lists the chat models available from configured providers."
     }
   ];
 

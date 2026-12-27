@@ -10,6 +10,7 @@ export type WebPage = {
 export function normalizeLink(raw: string) {
   const clean = raw
     .trim()
+    .replace(/^\[[^\]]*\]\((https?:\/\/[^\s]+)\)$/i, "$1")
     .replace(/[\u200b-\u200d\u2060\ufeff]/gu, "")
     .split("\uFFFD")[0]
     .replace(/(?:%EF%BF%BD)+$/gi, "")

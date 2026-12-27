@@ -1,3 +1,4 @@
+import { readCompletion } from "./provider";
 import {
   browseWeb,
   normalizeLink,
@@ -353,6 +354,8 @@ export async function runAgent(
   report: (s: string) => Promise<unknown>,
   forceWeb: boolean,
 ) {
+  const gateway = !model.startsWith("openai/gpt-oss-");
+  const provider = gateway ? "Ganesh Raut API" : "Groq";
   const instructions = [
     "You are Artha, a capable research and workspace assistant. Infer the requested outcome, language, format, and detail from the full conversation. Use Devanagari Marathi for Roman Marathi unless the user asks otherwise. Give useful direct answers to simple questions.",
     "For tasks needing evidence or action, choose tools yourself. Observe results and decide what to do next: retry meaningfully after failures, read missing sections, compare sources, or check completed work. Read explicit links for questions about those pages. Start with a concise retrieval focus in the source language when inferable. Use the returned excerpts first, then fetch another section only if it adds evidence needed for the requested answer. Preserve exact paths from the user's links and ignore surrounding prose or broken punctuation. For open-ended research, start with web_search using the original name. Check entity identity before expanding the query. Seek independent corroboration where useful, distinguish first-party claims and avoid repeating failed searches. Use GitHub-flavored Markdown tables with a separator row and equal cell counts for tabular answers. Keep citations inside cells. The find and search tools are for local workspace files only. To search within a web page use read_page with a focus. Use local tools for workspace tasks.",
@@ -466,6 +469,7 @@ export async function runAgent(
         model,
         messages,
         temperature,
+        stream: gateway,
         agent: step < budget,
         deep: true,
         fallbackOnLimit: true,
@@ -473,7 +477,7 @@ export async function runAgent(
       signal,
     });
     if (response.status === 429 && pages.length && !lastDraft) {
-      trace.push("Groq limit · summarizing compact evidence");
+      trace.push(provider + " limit · summarizing compact evidence");
       await report(trace.join("\n"));
       response = await fetch("/.netlify/functions/chat", {
         method: "POST",
@@ -499,7 +503,7 @@ export async function runAgent(
                 cited.answer +
                 "\n\n_" +
                 (response.status === 429
-                  ? "पुढील पडताळणी Groq च्या वापरमर्यादेमुळे थांबली."
+                  ? "पुढील पडताळणी प्रदात्याच्या वापरमर्यादेमुळे थांबली."
                   : "पुढील पडताळणी पूर्ण झाली नाही.") +
                 "_",
               trace,
@@ -509,7 +513,7 @@ export async function runAgent(
         return {
           answer:
             "पानं वाचली, पण मॉडेलला उत्तर पूर्ण करता आलं नाही." +
-            (response.status === 429 ? " Groq ची वापरमर्यादा लागली." : "") +
+            (response.status === 429 ? " प्रदात्याची वापरमर्यादा लागली." : "") +
             " मूळ उतारे खाली आहेत.",
           trace,
           sources: pages.slice(0, 3).map(({ title, url, text }) => ({
@@ -520,15 +524,15 @@ export async function runAgent(
         };
       }
       throw Error(
-        "Groq " +
+        provider + " " +
           response.status +
           (response.status === 429
             ? " — rate limit reached. Retry later."
             : ""),
       );
     }
-    const completion = await response.json();
-    if (completion.model && completion.model !== model && !trace.includes("Groq limit · used GPT-OSS 20B")) {
+    const completion = await readCompletion(response, report);
+    if (!gateway && completion.model && completion.model !== model && !trace.includes("Groq limit · used GPT-OSS 20B")) {
       trace.push("Groq limit · used GPT-OSS 20B");
     }
     const message = completion.choices?.[0]?.message;
@@ -587,7 +591,7 @@ export async function runAgent(
               !confirm(
                 "Allow Artha to work in “" +
                   root.name +
-                  "” for this task? Selected excerpts and results will go to Groq. First step: " +
+                  "” for this task? Selected excerpts and results will go to " + provider + ". First step: " +
                   action,
               )
             )

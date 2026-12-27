@@ -157,7 +157,7 @@ export function Workspace({
       {storage}
       <p>
         Artha works inside this workspace. With permission, selected excerpts
-        and command results go to Groq. Edits and deletions require
+        and command results go to the selected provider. Edits and deletions require
         confirmation.
       </p>
       {busy && <p role="status">Working…</p>}

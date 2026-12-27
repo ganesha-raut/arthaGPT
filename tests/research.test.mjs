@@ -84,3 +84,7 @@ test("search failures provide feedback to the next model step", async () => {
   assert.deepEqual(result.sources,[]);
   assert.match(result.failures[0].reason,/No usable search links/);
 });
+
+test("extract the destination from a Markdown link in tool arguments",()=>{
+  assert.equal(normalizeLink("[Article](https://example.org/article)"),"https://example.org/article");
+});

@@ -87,7 +87,7 @@ export default function App() {
 
   // Load preferences from IndexedDB on startup
   useEffect(() => {
-    loadSettings();
+    void loadSettings().then(() => useChatStore.getState().refreshModels());
     const selectLatestChat = async () => {
       const latest = await db.chats.orderBy('updatedAt').reverse().first();
       if (latest) setActiveChatId(latest.id);

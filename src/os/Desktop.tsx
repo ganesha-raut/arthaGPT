@@ -296,8 +296,8 @@ export function Desktop({
               <Globe />
               {isWebSearchActive ? "Web" : "Auto"}
             </button>
-            <button type="button" onClick={settings}>
-              {activeModel.includes("120") ? "GPT-OSS 120B" : "GPT-OSS 20B"}
+            <button type="button" onClick={settings} title={activeModel} style={{minWidth:0}}>
+              <span className="truncate" style={{maxWidth:"34vw"}}>{activeModel.replace("openai/gpt-oss-", "GPT-OSS ")}</span>
             </button>
             <button
               className="send"

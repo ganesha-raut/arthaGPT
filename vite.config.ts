@@ -1,6 +1,6 @@
 import { reviewedSearch } from './netlify/functions/web-search.mjs'
 import { archive } from './netlify/functions/repository.mjs'
-import { complete } from './netlify/functions/chat.mjs'
+import { complete, catalog } from './netlify/functions/chat.mjs'
 import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
@@ -9,6 +9,7 @@ import tailwindcss from '@tailwindcss/vite'
 const netlifyFunctionEmulator = () => ({
   name: 'netlify-function-emulator',
   configureServer(server: any) {
+    const gatewayKey = loadEnv(server.config.mode, server.config.root, 'ARTHA_').ARTHA_API_KEY
     const key = loadEnv(server.config.mode, server.config.root, 'GROQ_').GROQ_API_KEY
     server.middlewares.use(async (req: any, res: any, next: any) => {
       if (req.url && req.url.startsWith('/.netlify/functions/')) {
@@ -26,6 +27,11 @@ const netlifyFunctionEmulator = () => ({
 
         try {
           // ──────────────────── WEB SEARCH (GET) ────────────────────
+          if (functionName === 'chat' && req.method === 'GET') {
+            res.setHeader('Content-Type','application/json')
+            res.end(JSON.stringify(await catalog(gatewayKey, key)))
+            return
+          }
           if (functionName === 'repository') {
             const result = await archive(url.searchParams.get('repo') || '')
             res.statusCode = result.status
@@ -87,10 +93,13 @@ const netlifyFunctionEmulator = () => ({
           const parsedBody = JSON.parse(body);
 
           if (functionName === 'chat') {
-            const result = await complete(parsedBody, key)
+            const result = await complete(parsedBody, key, gatewayKey)
             res.statusCode = result.status
-            res.setHeader('Content-Type', 'application/json')
-            res.end(result.body)
+            res.setHeader('Content-Type', result.type || 'application/json')
+            if (result.type) {
+              for await (const chunk of result.body) res.write(chunk)
+              res.end()
+            } else res.end(result.body)
             return
           }
           if (functionName === 'generate-text') {

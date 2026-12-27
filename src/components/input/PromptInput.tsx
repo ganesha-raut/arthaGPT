@@ -48,7 +48,7 @@ export const PromptInput: React.FC<PromptInputProps> = ({
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          model: 'openai/gpt-oss-20b',
+          model: useChatStore.getState().activeModel,
           messages: [
             {
               role: 'system',
