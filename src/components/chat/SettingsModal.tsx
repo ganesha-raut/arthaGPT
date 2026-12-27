@@ -1,3 +1,4 @@
+import lastCatalog from './gateway-snapshot.json';
 import React, { useState, useEffect } from 'react';
 import { X, Trash2, ShieldAlert, Cpu, User, Database, Settings } from 'lucide-react';
 import { useChatStore } from '../../store/chatStore';
@@ -150,6 +151,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                   <span>{catalog.error || (catalog.gateway.length ? catalog.gateway.length + ' models · Ganesh Raut API' : 'Ganesh Raut API key missing on server')}</span>
                   <button type="button" className="text-teal-300" onClick={() => void refreshModels()}>Refresh</button>
                 </div>
+                {!catalog.gateway.length && (
+                  <details className="rounded-xl border border-zinc-700 bg-zinc-900/60 p-3 text-sm">
+                    <summary className="cursor-pointer text-teal-200">
+                      Ganesh Raut API · {lastCatalog.length} models · Offline
+                    </summary>
+                    <p className="my-2 text-xs text-zinc-400">
+                      Previously fetched from api.ganesharaut.in. These models are unavailable until the server connects.
+                    </p>
+                    <ul className="max-h-44 overflow-y-auto divide-y divide-zinc-800">
+                      {lastCatalog.map(id => <li key={id} className="py-2 font-mono text-xs text-zinc-300">{id}</li>)}
+                    </ul>
+                  </details>
+                )}
                 {/* Temperature Slider */}
                 <div>
                   <div className="flex items-center justify-between mb-1">

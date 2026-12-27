@@ -1,0 +1,19 @@
+[
+  "gemini-fast",
+  "gemini-pro",
+  "gemini-thinking",
+  "gemini-3.7-flash",
+  "gemini-3.6-flash",
+  "gemini-3.5-flash",
+  "gemini-3.5-flash-thinking",
+  "gemini-3.1-pro",
+  "gemini-3.1-pro-enhanced",
+  "gemini-auto",
+  "gemini-3.5-flash-thinking-lite",
+  "gemini-flash-lite",
+  "gemma4:31b-cloud",
+  "gpt-oss:120b-cloud",
+  "gpt-oss:20b-cloud",
+  "nemotron-3-nano:30b-cloud",
+  "gemini-2.5-flash"
+]
