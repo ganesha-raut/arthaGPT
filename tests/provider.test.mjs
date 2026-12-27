@@ -49,3 +49,13 @@ test("the router emits structured tool calls, not executed answer content",async
   name="unknown";
   assert.equal((await complete(input,null,"test-key")).status,502);
 });
+
+test("invalid catalog credentials keep the provider error and available alternative",async t=>{
+  t.mock.method(globalThis,"fetch",async()=>new Response("private upstream body",{status:401}));
+  const listing=await catalog("bad-key","configured");
+  assert.match(listing.error,/401/);
+  assert.equal(listing.preferred,"openai/gpt-oss-120b");
+  const result=await complete({model:"gemini-3.7-flash",messages:[{role:"user",content:"test"}]},null,"bad-key");
+  assert.equal(result.status,401);
+  assert.doesNotMatch(result.body,/private upstream body|bad-key/);
+});

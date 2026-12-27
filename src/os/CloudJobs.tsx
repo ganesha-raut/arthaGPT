@@ -87,13 +87,17 @@ export function CloudJobs() {
         stays in this browser.
       </p>
       <div className="row">
-        {["draft", "research", "audit"].map((m) => (
+        {["draft", "research", "audit", "python", "node"].map((m) => (
           <button key={m} aria-pressed={mode === m} onClick={() => setMode(m)}>
-            {m === "audit"
-              ? "Workspace audit"
-              : m === "research"
-                ? "Web research"
-                : "Write a draft"}
+            {m === "python"
+              ? "Python"
+              : m === "node"
+                ? "Node.js"
+                : m === "audit"
+                  ? "Workspace audit"
+                  : m === "research"
+                    ? "Web research"
+                    : "Write a draft"}
           </button>
         ))}
       </div>
@@ -107,11 +111,13 @@ export function CloudJobs() {
         }
       />
       <p>
-        {mode === "audit"
-          ? "Shares cloud file names and JSON validation results with the selected provider."
-          : mode === "research"
-            ? "Public search only. Keep private data out of your query."
-            : "Uses the selected chat model."}
+        {["python", "node"].includes(mode)
+          ? "Generate and run one offline script. On failure, share diagnostics with the selected model for one repair. Review before saving."
+          : mode === "audit"
+            ? "Shares cloud file names and JSON validation results with the selected provider."
+            : mode === "research"
+              ? "Public search only. Keep private data out of your query."
+              : "Uses the selected chat model."}
       </p>
       <div className="row">
         <button
@@ -126,50 +132,76 @@ export function CloudJobs() {
           }
         >
           <Play size={15} />
-          Run task
+          {["python", "node"].includes(mode) ? "Build & run" : "Run task"}
         </button>
         <small>{activeModel}</small>
       </div>
       {note && <p role="status">{note}</p>}
       <h3>Recent tasks</h3>
-      {jobs.map((j) => (
-        <details key={j.id}>
-          <summary>
-            <strong>{j.phase}</strong> · {j.prompt.slice(0, 80)}
-          </summary>
-          <p>
-            {j.model} · {new Date(j.created * 1000).toLocaleString()}
-          </p>
-          {["queued", "running"].includes(j.status) && (
-            <button
-              disabled={busy}
-              onClick={() => void action("jobs/" + j.id + "/cancel")}
-            >
-              Cancel
-            </button>
-          )}
-          {j.result && (
-            <>
-              <MarkdownRenderer content={j.result} />
+      {jobs.map((j) => {
+        const script =
+          j.result && ["python", "node"].includes(j.mode)
+            ? (JSON.parse(j.result) as {
+                source: string;
+                output: string;
+                attempt: number;
+              })
+            : null;
+        return (
+          <details key={j.id}>
+            <summary>
+              <strong>{j.phase}</strong> · {j.prompt.slice(0, 80)}
+            </summary>
+            <p>
+              {j.model} · {new Date(j.created * 1000).toLocaleString()}
+            </p>
+            {["queued", "running"].includes(j.status) && (
               <button
-                onClick={async () => {
-                  const path =
-                    "Documents/" + j.mode + "-" + j.id.slice(0, 8) + ".md";
-                  try {
-                    await write(cloudRoot!, path, j.result);
-                    setNote("Saved in " + path);
-                  } catch (e) {
-                    setNote((e as Error).message);
-                  }
-                }}
+                disabled={busy}
+                onClick={() => void action("jobs/" + j.id + "/cancel")}
               >
-                <Download size={16} />
-                Save to cloud files
+                Cancel
               </button>
-            </>
-          )}
-        </details>
-      ))}
+            )}
+            {j.result && (
+              <>
+                {script ? (
+                  <>
+                    <p>Attempt {script.attempt} · Offline run</p>
+                    <pre className="run-output">{script.output}</pre>
+                    <pre className="run-output">{script.source}</pre>
+                  </>
+                ) : (
+                  <MarkdownRenderer content={j.result} />
+                )}
+                <button
+                  onClick={async () => {
+                    const path =
+                      "Documents/" +
+                      j.mode +
+                      "-" +
+                      j.id.slice(0, 8) +
+                      (script ? (j.mode === "python" ? ".py" : ".cjs") : ".md");
+                    try {
+                      await write(
+                        cloudRoot!,
+                        path,
+                        script ? script.source : j.result,
+                      );
+                      setNote("Saved in " + path);
+                    } catch (e) {
+                      setNote((e as Error).message);
+                    }
+                  }}
+                >
+                  <Download size={16} />
+                  Save to cloud files
+                </button>
+              </>
+            )}
+          </details>
+        );
+      })}
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import asyncio
 import hashlib
 import hmac
+import logging
 import os
 import re
 import secrets
@@ -57,10 +58,8 @@ async def loop():
         try:
             for job in await asyncio.to_thread(tasks.recover):
                 await asyncio.to_thread(tasks.run, job)
-        except Exception:
-            import logging
-
-            logging.warning("Worker temporarily unavailable")
+        except Exception:  # noqa: BLE001 - keep the worker alive after a failed sweep
+            logging.getLogger(__name__).warning("Worker temporarily unavailable")
         await asyncio.sleep(3)
 
 
@@ -104,6 +103,9 @@ def owner(request: Request):
 def same_origin(headers):
     origin = headers.get("origin", "")
     return origin == ("https" if SECURE else "http") + "://" + headers.get("host", "")
+
+
+current_owner = Depends(owner)
 
 
 @app.middleware("http")
@@ -154,7 +156,17 @@ def session(action: str, request: Request, data: Credentials):
                 u = User(name=name, password=passwords.hash(data.password))
                 db.add(u)
                 db.flush()
-                for folder in "Desktop Documents Projects GitHub Skills Tools Memory Downloads System".split():
+                for folder in [
+                    "Desktop",
+                    "Documents",
+                    "Projects",
+                    "GitHub",
+                    "Skills",
+                    "Tools",
+                    "Memory",
+                    "Downloads",
+                    "System",
+                ]:
                     db.add(Entry(owner=u.id, path=folder, kind="directory"))
             elif action == "login":
                 if not u or not passwords.verify(u.password, data.password):
@@ -180,7 +192,7 @@ def session(action: str, request: Request, data: Credentials):
 
 
 @app.post("/api/logout")
-def logout(request: Request, user=Depends(owner)):
+def logout(request: Request, user=current_owner):
     with DB.begin() as db:
         db.execute(
             delete(Session).where(Session.token == digest(request.cookies["artha"]))
@@ -191,7 +203,7 @@ def logout(request: Request, user=Depends(owner)):
 
 
 @app.api_route("/api/files/{op}", methods=["GET", "POST"])
-async def files(op: str, path: str, request: Request, user=Depends(owner)):
+async def files(op: str, path: str, request: Request, user=current_owner):
     key = path_key(path, op == "list")
     if request.method == "GET":
 
@@ -224,25 +236,28 @@ async def files(op: str, path: str, request: Request, user=Depends(owner)):
 
 
 class Command(BaseModel):
+    approved: bool = False
     command: str = Field(max_length=1500)
     files: list[str] = Field(max_length=8)
 
 
 @app.post("/api/terminal")
-def command(data: Command, user=Depends(owner)):
+def command(data: Command, user=current_owner):
     throttle(("terminal", user), 20)
-    return terminal.execute(user, data.command, data.files)
+    return terminal.execute(user, data.command, data.files, data.approved)
 
 
 class Task(BaseModel):
     prompt: str = Field(min_length=1, max_length=4000)
     model: str = Field(min_length=1, max_length=150)
-    mode: str = Field(pattern="^(research|draft|audit)$")
+    mode: str = Field(pattern="^(research|draft|audit|python|node)$")
 
 
 @app.post("/api/jobs")
-def enqueue(data: Task, user=Depends(owner)):
+def enqueue(data: Task, user=current_owner):
     throttle(("job", user), 8)
+    if data.mode in ("python", "node") and not terminal.sandbox.ready():
+        raise HTTPException(503, "Isolated runner is offline")
     if data.mode == "research" and len(data.prompt) > 280:
         raise HTTPException(400, "Query too long")
     with DB.begin() as db:
@@ -264,8 +279,8 @@ def enqueue(data: Task, user=Depends(owner)):
 
         try:
             execute.delay(job.id)
-        except Exception:
-            pass  # the scheduled sweep also picks up queued rows
+        except Exception:  # noqa: BLE001 - queued rows remain available to the sweep
+            logging.getLogger(__name__).warning("Queued job awaiting scheduled sweep")
     return job.info()
 
 
@@ -283,12 +298,12 @@ def recent(user):
 
 
 @app.get("/api/jobs")
-def history(user=Depends(owner)):
+def history(user=current_owner):
     return recent(user)
 
 
 @app.post("/api/jobs/{jid}/cancel")
-def cancel(jid: str, user=Depends(owner)):
+def cancel(jid: str, user=current_owner):
     with DB.begin() as db:
         if not db.execute(
             update(Job)
@@ -319,13 +334,13 @@ async def events(ws: WebSocket):
             msg = await asyncio.wait_for(ws.receive(), 3)
             if msg["type"] == "websocket.disconnect":
                 return
-        except asyncio.TimeoutError:
+        except TimeoutError:
             pass
     await ws.close()
 
 
 @app.api_route("/api/ai/{op}", methods=["GET", "POST"])
-async def bridge(op: str, request: Request, user=Depends(owner)):
+async def bridge(op: str, request: Request, user=current_owner):
     if op not in (
         "chat",
         "web-search",
@@ -354,16 +369,20 @@ class Fact(BaseModel):
 
 
 @app.get("/api/memory")
-def facts(user=Depends(owner)):
+def facts(user=current_owner):
     with DB() as db:
         return [
-            dict(category=m.name.split(".")[0], key=m.name.split(".")[1], value=m.value)
+            {
+                "category": m.name.split(".")[0],
+                "key": m.name.split(".")[1],
+                "value": m.value,
+            }
             for m in db.scalars(select(Recall).where(Recall.owner == user))
         ]
 
 
 @app.post("/api/memory/recall")
-def recall(request: dict, user=Depends(owner)):
+def recall(request: dict, user=current_owner):
     q = str(request.get("query", ""))[:1200]
     with DB() as db:
         if db.bind.dialect.name != "postgresql" or not q.strip():
@@ -379,10 +398,12 @@ def recall(request: dict, user=Depends(owner)):
 
 
 @app.post("/api/memory/save")
-def save_fact(f: Fact, user=Depends(owner)):
+def save_fact(f: Fact, user=current_owner):
     name = f.category + "." + f.key
     if re.search(
-        r"gsk_|sk_live_|bearer |password|secret|api.?key|[\r\n]", name + f.value, re.I
+        r"gsk_|sk_live_|bearer |password|secret|api.?key|[\r\n]",
+        name + f.value,
+        re.IGNORECASE,
     ):
         raise HTTPException(400, "Sensitive value")
     with DB.begin() as db:
@@ -408,7 +429,7 @@ def save_fact(f: Fact, user=Depends(owner)):
 
 
 @app.post("/api/memory/delete")
-def forget(data: dict, user=Depends(owner)):
+def forget(data: dict, user=current_owner):
     with DB.begin() as db:
         stmt = delete(Recall).where(Recall.owner == user)
         if data.get("all") is not True:

@@ -1006,3 +1006,15 @@
     display: none;
   }
 }
+.astra .run-output {
+  max-height: 28dvh;
+  overflow: auto;
+  background: #060e18;
+  color: #a5f4da;
+  padding: 12px;
+  border: 1px solid #72e9c538;
+  border-radius: 12px;
+  font: 13px/1.55 monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

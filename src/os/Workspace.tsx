@@ -1,4 +1,4 @@
-import { cloudRoot } from "../cloud";
+import { cloudFetch, cloudRoot } from "../cloud";
 import { selectRoot } from "./agent";
 import { useEffect, useState } from "react";
 import {
@@ -96,6 +96,46 @@ export function Workspace({
     [original, saved] = useState("");
   const [busy, wait] = useState(false),
     [note, notify] = useState("");
+  const [output, setOutput] = useState("");
+  const engine =
+    root &&
+    root === cloudRoot &&
+    (/\.py$/i.test(file)
+      ? "python"
+      : /\.[cm]?js$/i.test(file)
+        ? "node"
+        : /\.sh$/i.test(file)
+          ? "sh"
+          : "");
+  async function runFile() {
+    setOutput("Starting isolated run…");
+    try {
+      const name = path(file);
+      const r = await cloudFetch("/api/terminal", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          command: engine + " " + JSON.stringify(name),
+          files: [name],
+          approved: true,
+        }),
+      });
+      const data = await r.json();
+      if (!r.ok || data.error)
+        throw Error(data.error || data.detail || "Run failed");
+      setOutput(
+        [
+          "Exit " + data.exitCode + (data.truncated ? " · output clipped" : ""),
+          data.stdout,
+          data.stderr,
+        ]
+          .filter(Boolean)
+          .join("\n"),
+      );
+    } catch (e) {
+      setOutput((e as Error).message);
+    }
+  }
   const path = (s: string) => (cwd ? cwd + "/" + s : s);
   const up = cwd.split("/").slice(0, -1).join("/");
   const discard = () => draft === original || confirm("Discard unsaved edits?");
@@ -138,6 +178,7 @@ export function Workspace({
   }, [tab]);
   async function show(name: string) {
     const t = await textFile(await read(root!, path(name)));
+    setOutput("");
     open(name);
     edit(t);
     saved(t);
@@ -546,6 +587,15 @@ export function Workspace({
                 >
                   Save
                 </button>
+                {engine && (
+                  <button
+                    disabled={draft !== original || busy}
+                    title="Run this saved file only in a temporary offline container"
+                    onClick={() => run(runFile)}
+                  >
+                    Run file
+                  </button>
+                )}
                 <button
                   onClick={() =>
                     ask(
@@ -566,11 +616,19 @@ export function Workspace({
                   </button>
                 )}
               </div>
+              {output && (
+                <pre role="status" className="run-output">
+                  {output}
+                </pre>
+              )}
               <textarea
                 className="editor"
                 aria-label="File content"
                 value={draft}
-                onChange={(e) => edit(e.target.value)}
+                onChange={(e) => {
+                  setOutput("");
+                  edit(e.target.value);
+                }}
               />
               <p>
                 AI review opens a draft with up to 8,000 characters. Check it

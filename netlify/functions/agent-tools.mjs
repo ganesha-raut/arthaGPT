@@ -62,7 +62,7 @@ const specs = {
     { name: str },
   ],
   shell: [
-    "Run a short Bash command in a temporary isolated shell. files lists relative text file paths to copy into the shell. Use for grep, sed, awk, sort, wc, jq and testing shell scripts. No network, node or persistence. Use patch/create for durable changes.",
+    "Run a short Bash command in a temporary isolated shell. files lists relative text file paths to copy into the shell. Use for grep, sed, awk, sort, wc, jq and testing shell scripts. No network or persistence. Only in Cloud with approval, run python path.py, node path.js or sh path.sh in an offline container. Use patch/create for durable changes.",
     { command: str, files: { type: "array", items: str } },
   ],
 };

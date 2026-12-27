@@ -7,10 +7,11 @@ import tempfile
 
 from fastapi import HTTPException
 
+from . import sandbox
 from .storage import DB, Entry, load, path_key
 
 
-def execute(owner, command, files):
+def execute(owner, command, files, approved=False):
     if not isinstance(files, list) or len(files) > 8:
         raise HTTPException(400, "Select up to eight files")
     text = {}
@@ -29,7 +30,18 @@ def execute(owner, command, files):
         raise HTTPException(
             422, "Select the input file and use its relative path as the last argument"
         )
-    data = text[tokens.pop()]
+    entrypoint = tokens.pop()
+    if len(tokens) == 1 and tokens[0] in ("python", "python3", "node", "sh"):
+        if not approved:
+            raise HTTPException(403, "Run requires approval")
+        try:
+            sources = {k: v.decode("utf-8") for k, v in text.items()}
+        except UnicodeError:
+            raise HTTPException(422, "Select UTF-8 files")
+        return sandbox.execute(
+            "python" if tokens[0] == "python3" else tokens[0], entrypoint, sources
+        )
+    data = text[entrypoint]
     if any(chr(0) in t for t in tokens):
         raise HTTPException(422, "Invalid command")
     allowed = {
@@ -58,6 +70,7 @@ def execute(owner, command, files):
         try:
             r = subprocess.run(
                 argv,
+                check=False,
                 input=data,
                 capture_output=True,
                 cwd=cwd,

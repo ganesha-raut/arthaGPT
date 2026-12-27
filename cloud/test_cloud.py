@@ -200,3 +200,67 @@ def test_r2_roundtrip(monkeypatch):
         == 200
     )
     assert not objects
+
+
+def test_script_repair(monkeypatch):
+    import json
+    from . import sandbox
+
+    a, _ = register()
+    job = {"mode": "python", "model": "stub", "prompt": "Add two integers"}
+    monkeypatch.setattr(sandbox, "ready", lambda: False)
+    assert a.post("/api/jobs", json=job).status_code == 503
+    monkeypatch.setattr(sandbox, "ready", lambda: True)
+    attempts = []
+
+    def fake(op, data):
+        if attempts:
+            assert "wrong sum" in data["messages"][-1]["content"]
+        return {
+            "choices": [
+                {
+                    "message": {
+                        "content": "```python\nprint(" + str(len(attempts)) + ")\n```"
+                    }
+                }
+            ]
+        }
+
+    def offline(engine, name, files):
+        attempts.append(files[name])
+        return dict(
+            exitCode=int(len(attempts) == 1),
+            stdout="1",
+            stderr="wrong sum" if len(attempts) == 1 else "",
+            truncated=False,
+        )
+
+    monkeypatch.setattr(tasks, "call", fake)
+    monkeypatch.setattr(sandbox, "execute", offline)
+    jid = a.post("/api/jobs", json=job).json()["id"]
+    tasks.run(jid)
+    result = a.get("/api/jobs").json()[0]
+    assert attempts == ["print(0)", "print(1)"]
+    assert result["status"] == "done"
+    assert json.loads(result["result"])["source"] == "print(1)"
+
+
+def test_run_permissions(monkeypatch):
+    from . import sandbox
+
+    a, _ = register()
+    path = "Documents/main.py"
+    assert (
+        a.post("/api/files/create?path=" + path, content=b"print(42)").status_code
+        == 200
+    )
+    payload = {"command": "python " + path, "files": [path]}
+    assert a.post("/api/terminal", json=payload).status_code == 403
+    payload["approved"] = True
+    monkeypatch.setattr(sandbox, "ready", lambda: False)
+    assert "offline" in a.post("/api/terminal", json=payload).json()["error"]
+    monkeypatch.setattr(sandbox, "execute", lambda e, n, f: {"entry": n, "files": f})
+    assert a.post("/api/terminal", json=payload).json() == {
+        "entry": path,
+        "files": {path: "print(42)"},
+    }

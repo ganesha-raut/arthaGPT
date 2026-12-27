@@ -280,14 +280,32 @@ export async function execute(
     )
       throw Error("Shell limits exceeded");
     if (root === cloudRoot) {
+      const script =
+        /^\s*(?:python3?|node|sh)\s+(?!-m\s+py_compile\s|--check\s)/.test(
+          a.command,
+        );
+      if (
+        script &&
+        !confirm(
+          "Run in a disposable offline container?\n" +
+            a.command +
+            "\nFiles: " +
+            a.files.join(", "),
+        )
+      )
+        throw Error("Run declined");
       const response = await cloudFetch("/api/terminal", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ command: a.command, files: a.files.map(safe) }),
+        body: JSON.stringify({
+          approved: script,
+          command: a.command,
+          files: a.files.map(safe),
+        }),
         signal,
       });
       if (response.ok) return { ...(await response.json()), runtime: "cloud" };
-      if (response.status !== 422)
+      if (script || response.status !== 422)
         throw Error("Cloud command failed " + response.status);
     }
     for (const f of a.files)
@@ -425,7 +443,7 @@ export async function runAgent(
   const middleware = toolMiddleware();
   const instructions = [
     cloudRoot && workspace === cloudRoot
-      ? "For selected Cloud files, shell can run python -m py_compile path.py, node --check path.js, wc -l path and grep -F text path as native server checks. Include the matching path in files. Other commands run in an isolated browser simulation. No installed project dependencies."
+      ? "For selected Cloud files, shell can run python -m py_compile path.py, node --check path.js, wc -l path and grep -F text path as native server checks. For execution use python path.py, node path.js or sh path.sh with approval in a disposable offline container. Include the matching path and imports in files (max 8). Example: create calc.py and test.py, shell python test.py with both files, inspect exitCode and stderr, patch the failing function then repeat. Never claim success on an error or declined run. Other commands run in an isolated browser simulation. No installed project dependencies."
       : "",
     "For multi-step work choose a short plan, inspect only relevant paths, perform actions, then verify with observations. Example: diagnose a UI bug via tree → search for the symbol → outline → lines → patch the unique block → lines to verify. For JSON changes use check_json. For a report use mkdir if needed → create → lines. For shell checks pass exact files to the isolated shell. Report actual paths, checks and any incomplete work. Never invent edits.",
     "You are Artha, a capable research and workspace assistant. Infer the requested outcome, language, format, and detail from the full conversation. Use Devanagari Marathi for Roman Marathi unless the user asks otherwise. Give useful direct answers to simple questions.",
