@@ -1,0 +1,26 @@
+services:
+  - type: web
+    name: artha-cloud
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    region: singapore
+    plan: free
+    autoDeployTrigger: 'off'
+    healthCheckPath: /healthz
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: artha-postgres
+          property: connectionString
+      - key: ARTHA_INVITE
+        generateValue: true
+      - key: ARTHA_API_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+databases:
+  - name: artha-postgres
+    plan: free
+    region: singapore
+    postgresMajorVersion: "16"
+    ipAllowList: []

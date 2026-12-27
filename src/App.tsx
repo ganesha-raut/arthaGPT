@@ -1,3 +1,5 @@
+import {syncFacts} from "./cloudMemory";
+import {aiFetch} from "./cloud";
 import {runAgent} from './os/agent';
 import { useState, useEffect } from 'react';
 import { Sidebar } from './components/sidebar/Sidebar';
@@ -87,6 +89,7 @@ export default function App() {
 
   // Load preferences from IndexedDB on startup
   useEffect(() => {
+    void syncFacts().catch(()=>console.warn("Cloud memory unavailable"));
     void loadSettings().then(() => useChatStore.getState().refreshModels());
     const selectLatestChat = async () => {
       const latest = await db.chats.orderBy('updatedAt').reverse().first();
@@ -106,7 +109,7 @@ export default function App() {
     await db.chats.update(chatId, { title: fallbackTitle, updatedAt: Date.now() });
 
     try {
-      const response = await fetch('/.netlify/functions/generate-title', {
+      const response = await aiFetch('/.netlify/functions/generate-title', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ prompt: promptText })
@@ -157,7 +160,7 @@ export default function App() {
     });
 
     try {
-      const response = await fetch('/.netlify/functions/generate-image', {
+      const response = await aiFetch('/.netlify/functions/generate-image', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ prompt: imagePrompt })

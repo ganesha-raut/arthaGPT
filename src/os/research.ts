@@ -1,3 +1,4 @@
+import {aiFetch} from "../cloud.ts";
 export type Evidence = { title: string; url: string; quote: string };
 export type WebPage = {
   title: string;
@@ -32,7 +33,7 @@ export async function browseWeb(
   ) {
     throw Error("Remove private information from the web request.");
   }
-  const response = await fetch("/.netlify/functions/web-search", {
+  const response = await aiFetch("/.netlify/functions/web-search", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),

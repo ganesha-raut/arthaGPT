@@ -4,7 +4,7 @@ node_modules/
 npm-debug.log
 yarn-debug.log
 yarn-error.log
-package-lock.json
+# Commit the npm lockfile for repeatable cloud builds.
 yarn.lock
 
 # Build outputs
@@ -59,3 +59,11 @@ temp/
 
 # Local design logs and docs with credentials
 Creating AstraGPT Chat Workspace.md
+
+# Local Artha Cloud
+__pycache__/
+*.pyc
+*.db
+celerybeat-schedule*
+.pytest_cache/
+.ruff_cache/

@@ -1,3 +1,4 @@
+import {aiFetch} from "../../cloud";
 import React, { useState, useEffect } from 'react';
 import { X, Image, Sparkles, Wand2, Loader2, Download, Copy, Check, Eye } from 'lucide-react';
 import { useChatStore } from '../../store/chatStore';
@@ -80,7 +81,7 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({ onClose }) => {
     if (!inputPrompt.trim() || isEnhancing) return;
     setIsEnhancing(true);
     try {
-      const response = await fetch('/.netlify/functions/chat', {
+      const response = await aiFetch('/.netlify/functions/chat', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -140,7 +141,7 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({ onClose }) => {
     });
 
     try {
-      const response = await fetch('/.netlify/functions/generate-image', {
+      const response = await aiFetch('/.netlify/functions/generate-image', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ prompt: sizedPrompt })

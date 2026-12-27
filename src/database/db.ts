@@ -1,3 +1,4 @@
+import {account} from "../cloud";
 import Dexie, { type Table } from 'dexie';
 import { Chat, Message, Template, Setting, Memory, CacheEntry, Artifact } from '../types';
 
@@ -11,7 +12,7 @@ export class AstraGPTDatabase extends Dexie {
   artifacts!: Table<Artifact, string>;
 
   constructor() {
-    super('AstraGPT');
+    super(account ? 'Artha-'+account : 'AstraGPT');
     this.version(1).stores({
       chats: 'id, title, createdAt, updatedAt, pinned',
       messages: 'id, chatId, role, createdAt',

@@ -1,3 +1,4 @@
+import { cloudRoot } from "../cloud";
 import { selectRoot } from "./agent";
 import { useEffect, useState } from "react";
 import {
@@ -130,7 +131,7 @@ export function Workspace({
     setLabel(r.name);
   }
   useEffect(() => {
-    run(async () => browse("", await localRoot()));
+    run(async () => browse("", cloudRoot ?? (await localRoot())));
   }, []);
   useEffect(() => {
     if (tab === "Files" && root && !file) run(() => browse(cwd));
@@ -159,6 +160,18 @@ export function Workspace({
   }
   const storage = (
     <div className="row os-storage">
+      {cloudRoot && (
+        <button
+          aria-pressed={root === cloudRoot}
+          onClick={() =>
+            run(async () => {
+              if (discard()) await browse("", cloudRoot);
+            })
+          }
+        >
+          Cloud
+        </button>
+      )}
       {(window as any).astraFolder && (
         <button
           onClick={() =>
@@ -522,12 +535,10 @@ export function Workspace({
                 <button
                   onClick={() =>
                     run(async () => {
-                      if (
-                        (await textFile(await read(root!, path(file)))) !==
-                        original
-                      )
+                      const latest = await read(root!, path(file));
+                      if ((await textFile(latest)) !== original)
                         throw Error("Changed on disk. Reopen before saving.");
-                      await write(root!, path(file), draft, true);
+                      await write(root!, path(file), draft, true, latest);
                       saved(draft);
                       notify("Saved");
                     })

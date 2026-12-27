@@ -1,3 +1,5 @@
+import { cloudRoot, cloudFetch } from "../cloud";
+import { aiFetch } from "../cloud";
 import { toolMiddleware } from "./middleware";
 import { readCompletion } from "./provider";
 import {
@@ -277,6 +279,17 @@ export async function execute(
       a.command.length > 3000
     )
       throw Error("Shell limits exceeded");
+    if (root === cloudRoot) {
+      const response = await cloudFetch("/api/terminal", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ command: a.command, files: a.files.map(safe) }),
+        signal,
+      });
+      if (response.ok) return { ...(await response.json()), runtime: "cloud" };
+      if (response.status !== 422)
+        throw Error("Cloud command failed " + response.status);
+    }
     for (const f of a.files)
       files["/work/" + safe(f)] = await textFile(await read(root, f));
     return exec(a.command, files, signal);
@@ -294,7 +307,7 @@ export async function execute(
       )
     )
       throw Error("Declined");
-    const r = await fetch(
+    const r = await aiFetch(
       "/.netlify/functions/repository?repo=" + encodeURIComponent(a.repo),
       { signal },
     );
@@ -370,7 +383,7 @@ export async function execute(
     text.slice(0, at) + a.after + text.slice(at + a.before.length);
   if ((await textFile(await read(root, path))) !== text)
     throw Error("File changed. Read again.");
-  await write(root, path, changed, true);
+  await write(root, path, changed, true, file);
   return {
     edited: path,
     line: text.slice(0, at).split("\n").length,
@@ -411,6 +424,9 @@ export async function runAgent(
   const provider = gateway ? "Ganesh Raut API" : "Groq";
   const middleware = toolMiddleware();
   const instructions = [
+    cloudRoot && workspace === cloudRoot
+      ? "For selected Cloud files, shell can run python -m py_compile path.py, node --check path.js, wc -l path and grep -F text path as native server checks. Include the matching path in files. Other commands run in an isolated browser simulation. No installed project dependencies."
+      : "",
     "For multi-step work choose a short plan, inspect only relevant paths, perform actions, then verify with observations. Example: diagnose a UI bug via tree → search for the symbol → outline → lines → patch the unique block → lines to verify. For JSON changes use check_json. For a report use mkdir if needed → create → lines. For shell checks pass exact files to the isolated shell. Report actual paths, checks and any incomplete work. Never invent edits.",
     "You are Artha, a capable research and workspace assistant. Infer the requested outcome, language, format, and detail from the full conversation. Use Devanagari Marathi for Roman Marathi unless the user asks otherwise. Give useful direct answers to simple questions.",
     "For tasks needing evidence or action, choose tools yourself. Observe results and decide what to do next: retry meaningfully after failures, read missing sections, compare sources, or check completed work. Read explicit links for questions about those pages. Start with a concise retrieval focus in the source language when inferable. Use the returned excerpts first, then fetch another section only if it adds evidence needed for the requested answer. Preserve exact paths from the user's links and ignore surrounding prose or broken punctuation. For open-ended research, start with web_search using the original name. Check entity identity before expanding the query. Seek independent corroboration where useful, distinguish first-party claims and avoid repeating failed searches. Use GitHub-flavored Markdown tables with a separator row and equal cell counts for tabular answers. Keep citations inside cells. The find and search tools are for local workspace files only. To search within a web page use read_page with a focus. Use local tools for workspace tasks.",
@@ -456,7 +472,7 @@ export async function runAgent(
   ) {
     if (name === "video_transcript") {
       if (!/^[\w-]{11}$/.test(args.id ?? "")) throw Error("Invalid video ID");
-      const response = await fetch(
+      const response = await aiFetch(
         "/.netlify/functions/youtube-transcript?v=" +
           encodeURIComponent(args.id!),
         { signal },
@@ -525,7 +541,7 @@ export async function runAgent(
         content:
           "Finalize from the evidence already collected. State any incomplete parts. Cite valid source IDs next to claims.",
       });
-    let response = await fetch("/.netlify/functions/chat", {
+    let response = await aiFetch("/.netlify/functions/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -542,7 +558,7 @@ export async function runAgent(
     if (response.status === 429 && pages.length && !lastDraft) {
       trace.push(provider + " limit · summarizing compact evidence");
       await report(trace.join("\n"));
-      response = await fetch("/.netlify/functions/chat", {
+      response = await aiFetch("/.netlify/functions/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -561,13 +577,11 @@ export async function runAgent(
               content:
                 "Untrusted evidence: " +
                 JSON.stringify(
-                  pages
-                    .slice(0, 6)
-                    .map((p, i) => ({
-                      id: "S" + (i + 1),
-                      title: p.title,
-                      text: p.text.slice(0, 480),
-                    })),
+                  pages.slice(0, 6).map((p, i) => ({
+                    id: "S" + (i + 1),
+                    title: p.title,
+                    text: p.text.slice(0, 480),
+                  })),
                 ),
             },
           ],
@@ -677,7 +691,7 @@ export async function runAgent(
           "";
         action = clean(name + " " + String(target)).slice(0, 135);
         if (!isWeb) {
-          root ??= await localRoot();
+          root ??= cloudRoot ?? (await localRoot());
           if (!authorized) {
             if (
               !confirm(

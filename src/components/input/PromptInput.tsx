@@ -1,3 +1,4 @@
+import {aiFetch} from "../../cloud";
 import React, { useRef, useEffect, useState } from 'react';
 import { Mic, Send, Square, FileText, X, Sparkles, Hash, Wand2, Loader2, Globe } from 'lucide-react';
 import { useChatStore } from '../../store/chatStore';
@@ -42,7 +43,7 @@ export const PromptInput: React.FC<PromptInputProps> = ({
     if (!currentInput.trim() || isEnhancing) return;
     setIsEnhancing(true);
     try {
-      const response = await fetch('/.netlify/functions/chat', {
+      const response = await aiFetch('/.netlify/functions/chat', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

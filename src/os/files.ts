@@ -1,3 +1,4 @@
+import { cloudRoot, saveCloudFile } from "../cloud";
 import { unzipSync, zipSync } from "fflate";
 export type Root = FileSystemDirectoryHandle;
 export const picker = (window as any).showDirectoryPicker;
@@ -66,10 +67,15 @@ export async function write(
   path: string,
   body: string | Blob,
   replace = false,
+  original?: File,
 ) {
   const names = parts(path),
     name = names.pop()!;
   const dir = await folder(root, names.join("/"), true);
+  if (root === cloudRoot) {
+    if (replace && !original) throw Error("Read the original before editing");
+    return saveCloudFile(path, body, original);
+  }
   if (!replace) {
     try {
       await dir.getFileHandle(name);

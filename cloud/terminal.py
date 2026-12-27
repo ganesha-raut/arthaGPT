@@ -1,0 +1,73 @@
+"""Run fixed native programs with user data on stdin, never user-supplied host code."""
+
+import shlex
+import subprocess
+import sys
+import tempfile
+
+from fastapi import HTTPException
+
+from .storage import DB, Entry, load, path_key
+
+
+def execute(owner, command, files):
+    if not isinstance(files, list) or len(files) > 8:
+        raise HTTPException(400, "Select up to eight files")
+    text = {}
+    with DB() as db:
+        for f in files:
+            entry = db.get(Entry, (owner, path_key(f)))
+            if not entry or entry.kind != "file" or entry.size > 512000:
+                raise HTTPException(400, "Select small text files")
+            text[f] = load(entry)
+    # Only literal, selected paths are bound to stdin. No shell, plugins, inherited credentials or host paths.
+    try:
+        tokens = shlex.split(command)
+    except ValueError:
+        tokens = []
+    if not tokens or tokens[-1] not in text:
+        raise HTTPException(
+            422, "Select the input file and use its relative path as the last argument"
+        )
+    data = text[tokens.pop()]
+    if any(chr(0) in t for t in tokens):
+        raise HTTPException(422, "Invalid command")
+    allowed = {
+        ("wc", "-l"): ["wc", "-l"],
+        ("wc", "-w"): ["wc", "-w"],
+        ("sort",): ["sort"],
+        ("uniq",): ["uniq"],
+        ("head",): ["head"],
+        ("tail",): ["tail"],
+        ("cat",): ["cat"],
+        ("python", "-m", "py_compile"): [
+            sys.executable,
+            "-I",
+            "-S",
+            "-c",
+            "import sys; compile(sys.stdin.buffer.read(), '<workspace>', 'exec'); print('Python syntax OK')",
+        ],
+        ("node", "--check"): ["node", "--check", "-"],
+    }
+    argv = allowed.get(tuple(tokens))
+    if len(tokens) == 3 and tokens[:2] == ["grep", "-F"]:
+        argv = ["grep", "-nF", "--", tokens[2]]
+    if not argv:
+        raise HTTPException(422, "Unsupported native command")
+    with tempfile.TemporaryDirectory() as cwd:
+        try:
+            r = subprocess.run(
+                argv,
+                input=data,
+                capture_output=True,
+                cwd=cwd,
+                env={"PATH": "/usr/local/bin:/usr/bin:/bin", "LANG": "C.UTF-8"},
+                timeout=5,
+            )
+        except subprocess.TimeoutExpired:
+            raise HTTPException(408, "Command timed out")
+    return {
+        "stdout": r.stdout[:2300].decode(errors="replace"),
+        "stderr": r.stderr[:600].decode(errors="replace"),
+        "exitCode": r.returncode,
+    }

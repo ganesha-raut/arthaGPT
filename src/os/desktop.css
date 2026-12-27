@@ -963,3 +963,46 @@
     flex-shrink: 0;
   }
 }
+.astra .jobs {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.astra .jobs .row {
+  margin: 0;
+  gap: 6px;
+}
+.astra .jobs textarea {
+  width: 100%;
+  min-height: 108px;
+  resize: vertical;
+  background: #060e1f;
+  padding: 14px;
+  border: 1px solid #708caf65;
+  border-radius: 16px;
+}
+.astra .jobs .row button[aria-pressed="true"],
+.astra .jobs .start-task {
+  background: var(--cyan);
+  color: #08162a;
+}
+.astra .jobs details {
+  min-width: 0;
+  border-top: 1px solid #6e8bab55;
+  padding: 12px 0;
+}
+.astra .jobs summary {
+  cursor: pointer;
+}
+.astra .jobs p,
+.astra .jobs small {
+  color: #adc1d9;
+  font-size: 13px;
+}
+@media (max-width: 640px) {
+  .astra .cloud-header .motion-control,
+  .astra .cloud-header .brand small {
+    display: none;
+  }
+}

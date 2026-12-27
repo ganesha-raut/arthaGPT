@@ -1,0 +1,61 @@
+x-artha: &artha
+  build: .
+  restart: unless-stopped
+  environment:
+    DATABASE_URL: postgresql://artha:${DB_PASSWORD:?generate a hex password}@postgres/artha
+    REDIS_URL: redis://redis:6379/0
+    ARTHA_API_KEY: ${ARTHA_API_KEY:?set the model provider key}
+    GROQ_API_KEY: ${GROQ_API_KEY:-}
+    ARTHA_INVITE: ${ARTHA_INVITE:?set an invite}
+    HTTPS_ONLY: '1'
+    R2_ENDPOINT: ${R2_ENDPOINT:-}
+    R2_BUCKET: ${R2_BUCKET:-}
+    R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:-}
+    R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:-}
+    IMAGE_API_URL: ${IMAGE_API_URL:-}
+    CREW_REVIEW_URL: ${CREW_REVIEW_URL:-}
+    CREW_REVIEW_TOKEN: ${CREW_REVIEW_TOKEN:-}
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: artha
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes: [pg:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -U artha"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server","--appendonly","yes"]
+    volumes: [queue:/data]
+  web:
+    <<: *artha
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_started}
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz')"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+  worker:
+    <<: *artha
+    command: ["celery","-A","cloud.worker:app","worker","-B","--schedule=/tmp/beat","--concurrency=1","--loglevel=WARNING"]
+    depends_on:
+      web: {condition: service_healthy}
+  proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on: [web]
+    ports: ["80:80","443:443"]
+    command: ["caddy","reverse-proxy","--from","${ARTHA_HOST:?set the public hostname}","--to","web:8000"]
+    volumes: [tls:/data]
+volumes:
+  pg:
+  queue:
+  tls:

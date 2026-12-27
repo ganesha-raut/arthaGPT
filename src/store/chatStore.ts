@@ -1,3 +1,4 @@
+import {aiFetch} from "../cloud";
 import { create } from 'zustand';
 import { db } from '../database/db';
 import { Template } from '../types';
@@ -133,7 +134,7 @@ export const useChatStore = create<ChatState>((set) => ({
   catalog: {gateway: [],groq: ['openai/gpt-oss-120b','openai/gpt-oss-20b']},
   refreshModels: async () => {
     try {
-      const response = await fetch('/.netlify/functions/chat',{cache:'no-store',signal:AbortSignal.timeout(15000)});
+      const response = await aiFetch('/.netlify/functions/chat',{cache:'no-store',signal:AbortSignal.timeout(15000)});
       if (!response.ok) throw Error();
       const catalog = await response.json();
       if (!Array.isArray(catalog.gateway) || !Array.isArray(catalog.groq)) throw Error();

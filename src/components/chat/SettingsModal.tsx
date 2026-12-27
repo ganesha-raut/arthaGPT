@@ -1,3 +1,4 @@
+import {memoryRequest} from "../../cloudMemory";
 import lastCatalog from './gateway-snapshot.json';
 import React, { useState, useEffect } from 'react';
 import { X, Trash2, ShieldAlert, Cpu, User, Database, Settings } from 'lucide-react';
@@ -58,11 +59,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
   };
 
   const handleDeleteMemory = async (id: string) => {
+    await memoryRequest("/delete",{name:id});
     await db.memory.delete(id);
   };
 
   const handleClearDatabase = async () => {
     if (confirm('Are you absolutely sure you want to clear all data? This deletes all chats, messages, memory, and custom settings permanently.')) {
+      await memoryRequest("/delete",{all:true});
       await db.chats.clear();
       await db.messages.clear();
       await db.memory.clear();

@@ -1,6 +1,9 @@
+import { account } from "../cloud";
+import { CloudJobs } from "./CloudJobs";
 import { useState, useEffect, useRef } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import {
+  Cloud,
   Grid3X3,
   ArrowUp,
   AudioLines,
@@ -214,7 +217,7 @@ export function Desktop({
     <main
       className={"astra " + (chat ? "talk " : "") + (paused ? "still" : "")}
     >
-      <header>
+      <header className={account ? "cloud-header" : ""}>
         <button
           className="brand"
           onClick={() => {
@@ -236,6 +239,7 @@ export function Desktop({
             })}
           </span>
           <button
+            className="motion-control"
             title={paused ? "Play motion" : "Pause motion"}
             onClick={() => pause(!paused)}
           >
@@ -251,6 +255,15 @@ export function Desktop({
           >
             <Grid3X3 />
           </button>
+          {account && (
+            <button
+              title="Cloud tasks"
+              aria-label="Cloud tasks"
+              onClick={() => setTab("Cloud tasks")}
+            >
+              <Cloud />
+            </button>
+          )}
           <button title="History" onClick={() => setTab("History")}>
             <History />
           </button>
@@ -467,6 +480,7 @@ export function Desktop({
             <div hidden={!workspace}>
               <Workspace tab={tab} ask={ask} setLabel={setLabel} />
             </div>
+            {tab === "Cloud tasks" && <CloudJobs />}
             {tab === "History" && (
               <>
                 <button
