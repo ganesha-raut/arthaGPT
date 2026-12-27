@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import {
+  Grid3X3,
   ArrowUp,
   AudioLines,
   Clock3,
@@ -42,9 +43,95 @@ export function Desktop({
     isWebSearchActive,
     setWebSearchActive,
   } = useChatStore();
-  const [tab, setTab] = useState(""),
+  const launcher = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLElement>(null);
+  const motion = useRef<Animation | null>(null);
+  const [tab, changeTab] = useState(""),
     [label, setLabel] = useState("Astra"),
     [chat, show] = useState(false);
+  const tabRef = useRef("");
+  const setTab = (next: string) => {
+    const el = panel.current,
+      button = launcher.current;
+    const commit = () => {
+      tabRef.current = next;
+      changeTab(next);
+    };
+    const closing = tabRef.current === "Files" && !next;
+    if (
+      !el ||
+      !button ||
+      (!closing && next !== "Files") ||
+      document.querySelector(".astra.still")
+    ) {
+      motion.current?.cancel();
+      commit();
+      return;
+    }
+    if (
+      closing &&
+      motion.current?.playState === "running" &&
+      motion.current.playbackRate < 0
+    )
+      return;
+    if (closing && motion.current) {
+      const animation = motion.current;
+      animation.onfinish = () => {
+        commit();
+        button.focus();
+        animation.cancel();
+        motion.current = null;
+      };
+      animation.reverse();
+      return;
+    }
+    commit();
+    requestAnimationFrame(() => {
+      if (tabRef.current !== "Files") return;
+      const b = button.getBoundingClientRect(),
+        r = el.getBoundingClientRect();
+      el.style.transformOrigin =
+        b.left +
+        b.width / 2 -
+        r.left +
+        "px " +
+        (b.top + b.height / 2 - r.top) +
+        "px";
+      motion.current = el.animate(
+        [
+          {
+            transform: "perspective(1300px) scale(.045,.035) rotateX(62deg)",
+            opacity: 0,
+            filter: "blur(12px)",
+            borderRadius: "55%",
+          },
+          {
+            transform:
+              "perspective(1300px) scale(.72,.26) rotateX(36deg) skewX(-8deg)",
+            opacity: 0.94,
+            filter: "blur(4px)",
+            borderRadius: "38% 8% 45% 12%",
+            offset: 0.38,
+          },
+          {
+            transform:
+              "perspective(1300px) scale(1.015,.96) rotateX(-5deg) skewX(1deg)",
+            filter: "blur(0px)",
+            borderRadius: "24px 24px 12% 24px",
+            offset: 0.77,
+          },
+          {
+            transform: "perspective(1300px) scale(1) rotateX(0deg)",
+            opacity: 1,
+            filter: "blur(0px)",
+            borderRadius: "24px",
+          },
+        ],
+        { duration: 540, easing: "cubic-bezier(.25,.68,.35,1)", fill: "both" },
+      );
+      el.querySelector<HTMLButtonElement>("[title=Close]")?.focus();
+    });
+  };
   const [text, type] = useState(""),
     [paused, pause] = useState(
       () => matchMedia("(prefers-reduced-motion: reduce)").matches,
@@ -153,6 +240,16 @@ export function Desktop({
             onClick={() => pause(!paused)}
           >
             {paused ? <Play /> : <Pause />}
+          </button>
+          <button
+            ref={launcher}
+            title="Open Artha OS"
+            aria-label="Open Artha OS"
+            aria-expanded={workspace}
+            className="os-launch"
+            onClick={() => setTab("Files")}
+          >
+            <Grid3X3 />
           </button>
           <button title="History" onClick={() => setTab("History")}>
             <History />
@@ -296,8 +393,15 @@ export function Desktop({
               <Globe />
               {isWebSearchActive ? "Web" : "Auto"}
             </button>
-            <button type="button" onClick={settings} title={activeModel} style={{minWidth:0}}>
-              <span className="truncate" style={{maxWidth:"34vw"}}>{activeModel.replace("openai/gpt-oss-", "GPT-OSS ")}</span>
+            <button
+              type="button"
+              onClick={settings}
+              title={activeModel}
+              style={{ minWidth: 0 }}
+            >
+              <span className="truncate" style={{ maxWidth: "34vw" }}>
+                {activeModel.replace("openai/gpt-oss-", "GPT-OSS ")}
+              </span>
             </button>
             <button
               className="send"
@@ -345,10 +449,16 @@ export function Desktop({
           if (e.target === e.currentTarget) setTab("");
         }}
       >
-        <section className="os-window" role="dialog" aria-label={tab}>
+        <section
+          ref={panel}
+          className={"os-window" + (workspace ? " explorer" : "")}
+          role="dialog"
+          aria-label={tab}
+        >
           <div className="bar">
             <Orbit />
-            <h2>{tab}</h2>
+            <h2>{workspace ? "Artha OS" : tab}</h2>
+            {workspace && <small>FILE EXPLORER</small>}
             <button title="Close" onClick={() => setTab("")}>
               <X />
             </button>

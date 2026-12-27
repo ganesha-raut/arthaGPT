@@ -1,0 +1,69 @@
+// Task-local state. No file contents or permissions survive the run.
+export function toolMiddleware() {
+  const seen = new Set<string>();
+  const failures = new Set<string>();
+  const changing = new Set(["create", "patch", "remove", "mkdir", "github"]);
+  function before(name: string, args: Record<string, unknown>) {
+    if (!args || Array.isArray(args) || typeof args !== "object")
+      throw Error("Expected named arguments");
+    const path = typeof args.path === "string" ? args.path : "";
+    if (
+      [
+        "outline",
+        "check_json",
+        "lines",
+        "patch",
+        "remove",
+        "create",
+        "mkdir",
+      ].includes(name) &&
+      !path
+    )
+      throw Error("Supply a workspace file or folder path");
+    if (name === "patch" && !seen.has(path))
+      throw Error(
+        "Inspect the target with lines first, then patch the exact text.",
+      );
+    const key = name + JSON.stringify(args, Object.keys(args).sort());
+    if (failures.has(key))
+      throw Error(
+        "Already failed. Change the arguments or choose a different tool.",
+      );
+    return { name, path, key };
+  }
+  function after(call: ReturnType<typeof before>, output: unknown) {
+    const value = output as Record<string, unknown>;
+    const ok = !(
+      value &&
+      typeof value === "object" &&
+      ("error" in value ||
+        ("verified" in value && !value.verified) ||
+        ("exitCode" in value && value.exitCode !== 0))
+    );
+    if (!ok) failures.add(call.key);
+    if (ok && call.name === "lines" && Array.isArray(output) && output.length)
+      seen.add(call.path);
+    if (ok && changing.has(call.name)) {
+      seen.delete(call.path);
+      failures.clear();
+    }
+    const summary = !ok
+      ? String(
+          value.error ||
+            (value.exitCode !== undefined
+              ? "Exit " + value.exitCode
+              : "Verification failed"),
+        )
+      : value?.verified === true
+        ? "Verified on disk" + (value.line ? " · line " + value.line : "")
+        : Array.isArray(value?.hits)
+          ? value.hits.length + " matches"
+          : Array.isArray(output)
+            ? output.length + " results"
+            : value?.exitCode === 0
+              ? "Exit 0"
+              : "";
+    return { ok, summary };
+  }
+  return { before, after };
+}

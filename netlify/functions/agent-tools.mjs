@@ -12,6 +12,22 @@ const specs = {
     "Get the transcript of a public YouTube video when relevant to the request. Use the video ID, not the URL.",
     { id: str },
   ],
+  tree: [
+    "Map the workspace to depth 3. Give an empty path for root.",
+    { path: str },
+  ],
+  outline: [
+    "Find code declarations or Markdown headings and line numbers without reading a whole file.",
+    { path: str },
+  ],
+  mkdir: [
+    "Create a named folder under an existing parent after approval.",
+    { path: str },
+  ],
+  check_json: [
+    "Validate JSON syntax on disk after editing a JSON file.",
+    { path: str },
+  ],
   list: ["List a workspace directory. Empty path is root.", { path: str }],
   find: [
     "Find filenames recursively under path by substring.",
