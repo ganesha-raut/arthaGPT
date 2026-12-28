@@ -28,6 +28,7 @@ export async function buildApp(
   model: string,
   signal: AbortSignal,
   progress: (line: string) => Promise<unknown>,
+  verifyScript: (path: string) => Promise<boolean>,
 ) {
   const react = /react/i.test(args.framework);
   const name =
@@ -189,6 +190,7 @@ export async function buildApp(
         throw Error("Readback failed " + path);
     }
   }
+  await progress("✓ Read back " + Object.keys(files).join(", "));
   const script = files["bundle.js"]
     ? "bundle.js"
     : files["syntax-check.js"]
@@ -196,19 +198,7 @@ export async function buildApp(
       : "";
   if (!failure && script) {
     const path = dir + "/" + script;
-    await progress("Terminal · node --check " + path);
-    const r = await cloudFetch("/api/terminal", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        command: "node --check " + path,
-        files: [path],
-        approved: false,
-      }),
-      signal,
-    });
-    if (!r.ok || (await r.json()).exitCode !== 0)
-      failure = "Cloud node --check failed";
+    if (!(await verifyScript(path))) failure = "Cloud node --check failed";
   }
   return {
     dir,

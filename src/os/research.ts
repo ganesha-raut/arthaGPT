@@ -1,4 +1,4 @@
-import {aiFetch} from "../cloud.ts";
+import { aiFetch } from "../cloud.ts";
 export type Evidence = { title: string; url: string; quote: string };
 export type WebPage = {
   title: string;
@@ -23,11 +23,11 @@ export function normalizeLink(raw: string) {
 }
 
 export async function browseWeb(
-  input: { query: string; urls: string[]; offset?: number },
+  input: { query: string; urls: string[]; offset?: number; transport?: string },
   signal: AbortSignal,
 ) {
   if (
-    /gsk_|\bsk-[\w-]{12}|gh[pousr]_|github_pat_|bearer\s+\S+|[\w.+-]+@[\w.-]+\.[a-z]{2,}|[?&](?:token|password|api_key|access_token)=/i.test(
+    /gsk_|sk_live_|\bsk-[\w-]{12}|gh[pousr]_|github_pat_|bearer\s+\S+|[\w.+-]+@[\w.-]+\.[a-z]{2,}|[?&](?:token|password|api_key|access_token)=/i.test(
       [input.query, ...input.urls].join(" "),
     )
   ) {
@@ -41,6 +41,7 @@ export async function browseWeb(
   });
   if (!response.ok) throw Error("Website tool HTTP " + response.status);
   return (await response.json()) as {
+    transport?: string;
     sources: WebPage[];
     review?: string;
     failures?: { host: string; reason: string }[];

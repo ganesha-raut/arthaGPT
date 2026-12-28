@@ -326,3 +326,31 @@ dialog.project-view {
   height: calc(100% - 54px);
   border: 0;
 }
+.artha-response .answer-log ol {
+  font:
+    12px/1.7 ui-monospace,
+    monospace;
+  background: var(--soft);
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--edge);
+  white-space: pre-wrap;
+  max-height: 38vh;
+  overflow: auto;
+}
+.artha-response .task-report {
+  font-size: 12px;
+  color: var(--secondary);
+  margin: 0 0 14px;
+}
+.task-report summary {
+  cursor: pointer;
+  width: fit-content;
+}
+.task-report p {
+  margin: 6px 0;
+}
+.task-report button {
+  background: var(--soft);
+  color: var(--ink);
+}

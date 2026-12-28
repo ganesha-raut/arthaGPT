@@ -2,7 +2,14 @@
 export function toolMiddleware() {
   const seen = new Set<string>();
   const failures = new Set<string>();
-  const changing = new Set(["create", "patch", "remove", "mkdir", "github"]);
+  const changing = new Set([
+    "create",
+    "patch",
+    "remove",
+    "mkdir",
+    "github",
+    "build_app",
+  ]);
   function before(name: string, args: Record<string, unknown>) {
     if (!args || Array.isArray(args) || typeof args !== "object")
       throw Error("Expected named arguments");
@@ -36,7 +43,7 @@ export function toolMiddleware() {
     const ok = !(
       value &&
       typeof value === "object" &&
-      ("error" in value ||
+      (!!value.error ||
         ("verified" in value && !value.verified) ||
         ("exitCode" in value && value.exitCode !== 0))
     );
@@ -67,6 +74,22 @@ export function toolMiddleware() {
               : value?.exitCode === 0
                 ? "Exit 0"
                 : "";
+    if (ok && call.name === "test_app")
+      return { ok, summary: "Interactions passed at 390px and 1280px" };
+    if (ok && call.name === "build_app")
+      return { ok, summary: "Saved " + value.dir };
+    if (ok && Array.isArray(value?.rows))
+      return { ok, summary: value.rows.length + " entries" };
+    if (ok && Array.isArray(value?.sources))
+      return {
+        ok,
+        summary:
+          value.sources.length +
+          " pages · " +
+          value.sources
+            .map((p: { url: string }) => new URL(p.url).hostname)
+            .join(", "),
+      };
     return { ok, summary };
   }
   return { before, after };

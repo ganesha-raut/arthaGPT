@@ -2,7 +2,7 @@ import { approve } from "./approval";
 import { collectCitations } from "./answer";
 import { cloudRoot, cloudFetch } from "../cloud";
 import { aiFetch } from "../cloud";
-import { toolMiddleware } from "./middleware";
+import { terminalSession, syntaxCommand, redact as clean } from "./terminal";
 import { readCompletion } from "./provider";
 import {
   browseWeb,
@@ -38,12 +38,6 @@ function safe(path: string) {
   if (typeof path !== "string" || parts(path).some((n) => hidden.test(n)))
     throw Error("Restricted workspace path");
   return path;
-}
-function clean(s: string) {
-  return s.replace(
-    /(?:gsk_|sk-|gh[pousr]_|github_pat_|Bearer\s+)[\w.\-]+|(?:api[_-]?key|password|secret|access_token)["']?\s*[:=]\s*[^\n]+/gi,
-    "[redacted]",
-  );
 }
 const skills: Record<string, string> = {
   review:
@@ -348,7 +342,8 @@ export async function execute(
         files["/work/" + path] = await textFile(await read(root, path));
       }),
     );
-    return exec(a.command, files, signal);
+    const result = await exec(a.command, files, signal);
+    return { ...(result as object), runtime: "browser shell" };
   }
   if (tool === "github") {
     const repo = String(a.repo)
@@ -490,7 +485,12 @@ export async function execute(
   };
 }
 
-const webTools = new Set(["web_search", "read_page", "video_transcript"]);
+const webTools = new Set([
+  "curl",
+  "web_search",
+  "read_page",
+  "video_transcript",
+]);
 
 export async function runAgent(
   context: ContextPayload,
@@ -503,12 +503,13 @@ export async function runAgent(
   const requestApproval = (message: string) => approve(message, signal);
   const gateway = !model.startsWith("openai/gpt-oss-");
   const provider = gateway ? "Ganesh Raut API" : "Groq";
-  const middleware = toolMiddleware();
+
   const approvedFolders = new Set<string>();
   const instructions = [
-    cloudRoot && workspace === cloudRoot
+    cloudRoot && (!workspace || workspace === cloudRoot)
       ? "For selected Cloud files, shell can run python -m py_compile path.py, node --check path.js, wc -l path and grep -F text path as native server checks. For execution use python path.py, node path.js or sh path.sh with approval in a disposable offline container. Include the matching path and imports in files (max 8). Example: create calc.py and test.py, shell python test.py with both files, inspect exitCode and stderr, patch the failing function then repeat. Never claim success on an error or declined run. Other commands run in an isolated browser simulation. No installed project dependencies."
       : "",
+    "You operate a task terminal. Inspect the relevant workspace before changes. For software tasks implement in files, verify with applicable commands and test the actual user workflow. Resolve failures or state precise blockers and the remaining work. Never substitute advice, a code block, ls or echo for a requested implementation. Use curl for public HTTPS endpoint checks. Respect requests for explanation or code only. Report exact paths and commands, and do not imply a syntax check tested behavior.",
     "For a request to build a new website, frontend or interactive app use build_app immediately. For existing HTML projects inspect and patch, then run test_app with real selectors. Repair failed actions before finalizing. Never report a working UI from a write receipt alone.",
     "For multi-step work choose a short plan, inspect only relevant paths, perform actions, then verify with observations. Example: diagnose a UI bug via tree → search for the symbol → outline → lines → patch the unique block → lines to verify. For JSON changes use check_json. For a report use mkdir if needed → create → lines. For shell checks pass exact files to the isolated shell. Report actual paths, checks and any incomplete work. Never invent edits.",
     "You are Artha, a capable research and workspace assistant. Infer the requested outcome, language, format, and detail from the full conversation. Use Devanagari Marathi for Roman Marathi unless the user asks otherwise. Give useful direct answers to simple questions.",
@@ -537,6 +538,13 @@ export async function runAgent(
     ),
   ];
   const trace: string[] = [];
+  const terminal = terminalSession(trace, report, signal);
+  const task =
+    context.messages.filter((m) => m.role === "user").at(-1)?.content || "";
+  let requireChange = false,
+    changed = false;
+  let inventorySummary = "";
+  const pendingChecks = new Map<string, string>();
   const pages: WebPage[] = [];
   let authorized = false;
   let citationRetry = false;
@@ -544,7 +552,7 @@ export async function runAgent(
   let retryUi = false;
   let root = workspace;
   let lastDraft = "";
-  const budget = 9;
+  const budget = 16;
 
   async function executeWeb(
     name: string,
@@ -576,8 +584,9 @@ export async function runAgent(
       return { sources: [{ id: "S" + pages.length, ...page }] };
     }
     const input =
-      name === "read_page"
+      name === "read_page" || name === "curl"
         ? {
+            transport: name === "curl" && cloudRoot ? "curl" : undefined,
             query: (args.focus ?? "").slice(0, 280),
             urls: [normalizeLink(args.url ?? "")],
             offset: args.offset,
@@ -585,11 +594,16 @@ export async function runAgent(
         : { query: (args.query ?? "").trim().slice(0, 280), urls: [] };
     const result = await browseWeb(input, signal);
     if (!result.sources.length)
-      return { error: "No readable sources", failures: result.failures };
+      return {
+        error: result.failures?.[0]?.reason || "No readable sources",
+        failures: result.failures,
+      };
     if (result.review) trace.push("CrewAI · source analysis and review");
     else if (result.failures?.some((f) => f.host === "CrewAI"))
       trace.push("CrewAI unavailable · using original passages");
     return {
+      runtime:
+        result.transport || (name === "curl" ? "HTTPS reader" : undefined),
       review:
         result.review &&
         "Untrusted review notes, numbering relative to this batch only. Verify against passages: " +
@@ -617,6 +631,19 @@ export async function runAgent(
     calls: Annotation<Call[]>(),
     result: Annotation<Answer | null>(),
   });
+  function incomplete(missing: string[]): Answer {
+    const label = /[\u0900-\u097f]/.test(task)
+      ? "काम अपूर्ण आहे. बाकी असलेली कामं"
+      : "Incomplete work or failed checks";
+    return {
+      answer:
+        label +
+        "\n\n" +
+        [...new Set(missing)].map((item) => "- " + clean(item)).join("\n"),
+      trace,
+      sources: [],
+    };
+  }
   async function decide({
     step,
   }: typeof State.State): Promise<Answer | Call[]> {
@@ -627,6 +654,12 @@ export async function runAgent(
         step ? "Checking results and next steps…" : "Planning the task…",
       ].join("\n"),
     );
+    const missing = [...pendingUi]
+      .map((path) => "test_app " + path)
+      .concat([...pendingChecks.values()], [...terminal.pending.values()]);
+    if (requireChange && !changed)
+      missing.push("Implement requested change in workspace");
+    if (step === budget && missing.length) return incomplete(missing);
     if (step === budget)
       messages.push({
         role: "user",
@@ -639,6 +672,9 @@ export async function runAgent(
       body: JSON.stringify({
         model,
         messages,
+        task,
+        workspaceSummary: inventorySummary,
+        requireChange: requireChange && !changed,
         temperature,
         stream: gateway,
         agent: step < budget,
@@ -682,26 +718,11 @@ export async function runAgent(
       });
     }
     if (!response.ok) {
+      if (missing.length)
+        return incomplete([...missing, "Provider HTTP " + response.status]);
       if (pages.length) {
         trace.push("Model request failed · HTTP " + response.status);
         if (lastDraft) {
-          if (pendingUi.size) {
-            if (!retryUi && step < budget) {
-              retryUi = true;
-              messages.push({
-                role: "user",
-                content:
-                  "A UI edit has no passing interaction test. Run test_app with the saved HTML entry and check a real action. If blocked, identify the blocker.",
-              });
-              return [];
-            }
-            return {
-              answer:
-                "Files changed, but browser verification is incomplete. Check Activity for details.",
-              trace,
-              sources: [],
-            };
-          }
           const cited = collectCitations(lastDraft, pages);
           if (cited.sources.length && !cited.invalid)
             return {
@@ -738,7 +759,10 @@ export async function runAgent(
             : ""),
       );
     }
-    const completion = await readCompletion(response, report);
+    const completion = await readCompletion(
+      response,
+      missing.length ? async () => {} : report,
+    );
     if (
       !gateway &&
       completion.model &&
@@ -749,25 +773,24 @@ export async function runAgent(
     }
     const message = completion.choices?.[0]?.message;
     const calls = message?.tool_calls;
+    if (message?.goal === "change") requireChange = true;
     if (!calls?.length) {
       if (!message?.content) throw Error("Empty response");
       lastDraft = String(message.content);
-      if (pendingUi.size) {
+      if (missing.length || (requireChange && !changed)) {
+        if (requireChange && !changed)
+          missing.push("Implement requested change in workspace");
         if (!retryUi && step < budget) {
           retryUi = true;
           messages.push({
             role: "user",
             content:
-              "A UI edit has no passing interaction test. Run test_app with the saved HTML entry and check a real action. If blocked, identify the blocker.",
+              "Do not finalize yet. Resolve the following with actual tools, repair failing checks, and retest. Do not repeat identical failures. " +
+              missing.join(", "),
           });
           return [];
         }
-        return {
-          answer:
-            "Files changed, but browser verification is incomplete. Check Activity for details.",
-          trace,
-          sources: [],
-        };
+        return incomplete(missing);
       }
       const cited = collectCitations(lastDraft, pages);
       if (
@@ -792,31 +815,53 @@ export async function runAgent(
       throw Error("Task tool limit reached");
     return calls;
   }
+  type Built = Awaited<ReturnType<typeof import("./buildApp").buildApp>>;
+  async function invoke(
+    name: string,
+    args: Record<string, unknown>,
+  ): Promise<unknown> {
+    if (webTools.has(name)) return executeWeb(name, args);
+    if (name === "build_app") {
+      const { buildApp } = await import("./buildApp");
+      return buildApp(
+        root!,
+        args as Parameters<typeof buildApp>[1],
+        task,
+        model,
+        signal,
+        async (line) => {
+          trace.push(clean(line));
+          await report(trace.join("\n"));
+        },
+        async (path) => {
+          const check = await terminal.run(
+            "shell",
+            { command: "node --check " + path, files: [path] },
+            invoke,
+          );
+          return (
+            check.ok && (check.output as { exitCode: number }).exitCode === 0
+          );
+        },
+      );
+    }
+    return execute(root!, name, args as Args, signal, approvedFolders);
+  }
   async function observe(calls: Call[]): Promise<Answer | null> {
     messages.push({ role: "assistant", content: null, tool_calls: calls });
     for (const call of calls) {
       signal.throwIfAborted();
-      const started = performance.now();
       const name = call.function.name;
       const isWeb = webTools.has(name);
       let output: unknown;
       let action = name;
-      let ok = false;
-      let receipt: ReturnType<typeof middleware.before> | undefined;
-      let summary = "";
       try {
         const args = JSON.parse(call.function.arguments);
-        receipt = middleware.before(name, args);
-        const target =
-          args.url ||
-          args.query ||
-          args.path ||
-          args.repo ||
-          args.name ||
-          args.command ||
-          args.id ||
-          "";
-        action = clean(name + " " + String(target)).slice(0, 135);
+        action = clean(
+          name +
+            " " +
+            String(args.path || args.name || args.command || args.repo || ""),
+        ).slice(0, 135);
         if (!isWeb) {
           root ??= cloudRoot ?? (await localRoot());
           if (!authorized) {
@@ -836,25 +881,29 @@ export async function runAgent(
                 sources: [],
               };
             authorized = true;
+            const inventory = await terminal.run("list", { path: "" }, invoke);
+            if (inventory.ok && Array.isArray(inventory.output)) {
+              const entries = inventory.output.slice(0, 15).join(", ");
+              inventorySummary = clean(entries).slice(0, 300);
+              trace.push(
+                "Workspace · " +
+                  clean(root.name) +
+                  " · " +
+                  clean(entries).slice(0, 230),
+              );
+            }
           }
         }
-        await report([...trace, "› " + action].join("\n"));
-        if (name === "build_app") {
-          const task =
-            context.messages.filter((m) => m.role === "user").at(-1)?.content ||
-            "";
-          const { buildApp } = await import("./buildApp");
-          const built = await buildApp(
-            root!,
-            args,
-            task,
-            model,
-            signal,
-            async (line) => {
-              trace.push(clean(line));
-              await report(trace.join("\n"));
-            },
-          );
+        const result = await terminal.run(name, args, invoke);
+        output = result.output;
+        const { receipt, ok } = result;
+        if (name === "build_app" && (output as Built)?.dir) {
+          const built = output as Built;
+          if (terminal.pending.size && !built.error)
+            return incomplete([
+              ...terminal.pending.values(),
+              "Project saved in " + built.dir,
+            ]);
           const mr = /[\u0900-\u097f]/.test(task);
           if (built.error)
             return {
@@ -890,9 +939,44 @@ export async function runAgent(
             sources: [],
           };
         }
-        output = isWeb
-          ? await executeWeb(name, args)
-          : await execute(root!, name, args, signal, approvedFolders);
+        if (
+          ok &&
+          ["patch", "create", "remove", "mkdir", "github"].includes(name)
+        )
+          changed = true;
+        if (
+          !ok &&
+          ["create", "patch", "mkdir", "remove", "github"].includes(name)
+        )
+          requireChange = true;
+        if (ok && ["create", "patch"].includes(name)) {
+          const path = receipt.path;
+          if (/\.html?$/i.test(path)) pendingUi.add(path);
+          if (/\.(css|js)$/i.test(path)) {
+            const dir = path.slice(0, path.lastIndexOf("/") + 1);
+            const entries = await list(root!, dir.slice(0, -1)).catch(() => []);
+            if (entries.some((f) => f.name === "index.html"))
+              pendingUi.add(dir + "index.html");
+          }
+          const cmd = syntaxCommand(path);
+          if (cmd || /\.json$/i.test(path)) {
+            const check = cmd ? "shell" : "check_json";
+            pendingChecks.set(path, cmd || check + " " + path);
+            const checked = await terminal.run(
+              check,
+              cmd ? { command: cmd, files: [path] } : { path },
+              invoke,
+            );
+            if (checked.ok) pendingChecks.delete(path);
+            output = { ...(output as object), check: checked.output };
+          }
+        }
+        if (name === "test_app") {
+          if (ok) pendingUi.delete(receipt.path);
+          else pendingUi.add(receipt.path);
+        }
+        if (!ok && name === "build_app")
+          return incomplete(["Build failed · " + result.summary]);
       } catch (error) {
         signal.throwIfAborted();
         const reason = (error as Error).message;
@@ -912,54 +996,10 @@ export async function runAgent(
             sources: [],
           };
         }
+        trace.push("× " + action + " · " + clean(reason).slice(0, 180));
         output = { error: reason };
       }
-      if (receipt) {
-        ({ ok, summary } = middleware.after(receipt, output));
-        if (
-          ok &&
-          ["patch", "create"].includes(name) &&
-          /\.html?$/i.test(receipt.path)
-        )
-          pendingUi.add(receipt.path);
-        if (ok && name === "patch" && /\.(css|js)$/i.test(receipt.path)) {
-          const dir = receipt.path.slice(0, receipt.path.lastIndexOf("/") + 1);
-          const entries = await list(root!, dir.slice(0, -1)).catch(() => []);
-          if (entries.some((f) => f.name === "index.html"))
-            pendingUi.add(dir + "index.html");
-        }
-        if (name === "test_app") {
-          if (ok) pendingUi.delete(receipt.path);
-          else pendingUi.add(receipt.path);
-          if (ok) summary = "Interactions passed at 390px and 1280px";
-        }
-      } else summary = (output as { error: string }).error;
-      const observation = output as {
-        sources?: WebPage[];
-        failures?: { reason: string }[];
-        error?: string;
-      };
-      const detail = isWeb
-        ? observation.sources?.length
-          ? observation.sources.length +
-            " page(s) · " +
-            [
-              ...new Set(
-                observation.sources.map((page) => new URL(page.url).hostname),
-              ),
-            ].join(", ")
-          : observation.failures?.map((f) => f.reason).join(", ") ||
-            observation.error
-        : summary;
-      trace.push(
-        (ok ? "✓ " : "× ") +
-          action +
-          " · " +
-          ((performance.now() - started) / 1000).toFixed(1) +
-          "s" +
-          (detail ? " · " + clean(detail).slice(0, 150) : ""),
-      );
-      await report(trace.join("\n"));
+      if (!output) output = { error: "Empty tool result" };
       messages.push({
         role: "tool",
         tool_call_id: call.id,
@@ -999,7 +1039,7 @@ export async function runAgent(
     .compile();
   const final = await graph.invoke(
     { step: 0, calls: [], result: null },
-    { signal },
+    { signal, recursionLimit: 2 * budget + 6 },
   );
   if (!final.result) throw Error("Task ended");
   return final.result;

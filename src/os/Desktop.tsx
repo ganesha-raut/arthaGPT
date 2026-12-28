@@ -337,7 +337,7 @@ export function Desktop({
             {messages
               .slice()
               .reverse()
-              .map((m) => (
+              .map((m, index, ordered) => (
                 <div className={"bubble " + m.role} key={m.id}>
                   {m.role === "user" ? (
                     m.content
@@ -346,6 +346,11 @@ export function Desktop({
                       content={
                         m.content ||
                         (m.status === "streaming" ? "Thinking…" : "")
+                      }
+                      prompt={
+                        ordered[index - 1]?.role === "user"
+                          ? ordered[index - 1].content
+                          : undefined
                       }
                       sources={m.metadata?.sources}
                       trace={m.metadata?.trace}

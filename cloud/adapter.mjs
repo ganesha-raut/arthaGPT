@@ -15,6 +15,21 @@ const req = new Request(url, {
 async function run() {
   if (op === "compile") return (await import("../netlify/functions/compile.mjs")).default(req);
   if (op === "chat") return chat(req);
+  if (op === "web-search" && data.transport === "curl" && data.urls?.length === 1) {
+    const {curlPage} = await import("../netlify/functions/curl.mjs");
+    const {extract} = await import("../netlify/functions/web-search.mjs");
+    try {
+      const page=await curlPage(data.urls[0],AbortSignal.timeout(12000));
+      const source=/^text\/html|^application\/xhtml/i.test(page.type)
+        ? extract(page,String(data.query||""),0,true)
+        : {url:page.url,title:new URL(page.url).hostname,text:page.body.slice(0,2600)};
+      if(!source.text.trim()) throw Error("Empty response");
+      return Response.json({sources:[source],failures:[],transport:"curl"});
+    } catch(e) {
+      const reason=/^(HTTP \d+|Non-public host|Public HTTPS pages only|Redirect limit|Empty response|Unsupported page format)$/.test(e.message)?e.message:"HTTPS request failed";
+      return Response.json({sources:[],failures:[{reason}],transport:"curl"});
+    }
+  }
   if (op === "web-search") return web(req);
   if (op === "repository") return repo(req);
   if (op === "youtube-transcript" && /^[\w-]{11}$/.test(query.v || "")) {

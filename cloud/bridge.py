@@ -24,6 +24,7 @@ def env():
             "NODE_EXTRA_CA_CERTS",
             "NODE_USE_ENV_PROXY",
             "HTTPS_PROXY",
+            "SSL_CERT_FILE",
             "NO_PROXY",
         )
         if key in os.environ

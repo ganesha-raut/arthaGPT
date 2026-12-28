@@ -1,3 +1,4 @@
+import { redact } from "./terminal";
 import { useState } from "react";
 import {
   ArrowUpRight,
@@ -27,6 +28,7 @@ function domain(link: string) {
 }
 export function Answer({
   content,
+  prompt,
   trace = [],
   sources = [],
   ask,
@@ -34,6 +36,7 @@ export function Answer({
   streaming = false,
 }: {
   content: string;
+  prompt?: string;
   trace?: string[];
   sources?: Evidence[];
   ask?: (s: string) => void;
@@ -44,6 +47,7 @@ export function Answer({
     .at(-1)
     ?.match(/^✓ \d+ steps × 2 sizes · (Projects\/[\w-]+\/index\.html)$/)?.[1];
   const [active, select] = useState<number | null>(null);
+  const [reportLabel, setReportLabel] = useState("Copy task report");
   const [copied, copy] = useState("");
   const { markdown, suggestions, question, unmatched } = presentation(
     content,
@@ -66,8 +70,7 @@ export function Answer({
         {!!trace.length && (
           <details className="answer-log">
             <summary>
-              <Activity /> {trace.length}{" "}
-              {trace.length === 1 ? "step" : "steps"} <ChevronDown />
+              <Activity /> Activity · {trace.length} <ChevronDown />
             </summary>
             <ol>
               {trace.map((line, i) => (
@@ -100,6 +103,37 @@ export function Answer({
           </button>
         )}
       </div>
+      {!streaming && prompt && (
+        <details className="task-report">
+          <summary>Task report</summary>
+          <p>
+            Includes this prompt, activity and reply. Review before sharing.
+          </p>
+          <button
+            onClick={async () => {
+              const report = redact(
+                [
+                  "Prompt",
+                  prompt,
+                  "Activity",
+                  trace.join("\n") || "No tools recorded",
+                  "Response",
+                  copyAnswer(content, sources),
+                ].join("\n\n"),
+              );
+              try {
+                await navigator.clipboard.writeText(report);
+                setReportLabel("Copied");
+              } catch {
+                setReportLabel("Copy unavailable");
+              }
+              setTimeout(() => setReportLabel("Copy task report"), 2200);
+            }}
+          >
+            {reportLabel}
+          </button>
+        </details>
+      )}
       {sources.length > 0 && (
         <div className="answer-sources">
           <span>
