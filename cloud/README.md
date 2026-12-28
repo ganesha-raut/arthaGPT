@@ -74,12 +74,14 @@ Run tests against a fresh disposable PostgreSQL database with vector in extensio
 
 ## Interactive web projects
 
-The model chooses a tool from the shared registry. Both the JSON gateway router and native tool-calling path expose `build_app` for new web projects and `test_app` for existing HTML entries. The LangGraph task loop asks for workspace permission. A second approval covers a new project and sandboxed browser checks.
+The model chooses a tool from the shared registry. The builder requests a single source block. A project uses the selected runtime and static checks. No browser is launched and no buttons are clicked during generation. Preview runs only on user action.
 
-- The builder requests one complete HTML document or a default React component plus a JSON test plan. It runs the plan against disposable data in a script-enabled, opaque-origin iframe at 390 and 1280 CSS pixels. A test must exercise a click, change visible text and check an expected result. The checks also flag blank screens, overflow and uncaught errors. They do not certify every control or visual detail.
-- Build and interaction failures go back to the model for up to two repair rounds. Failed checks are reported as incomplete. On success the builder saves source, tests and a standalone index.html, reads files back and runs a native Node syntax check in Cloud. Open app loads the saved entry. Preview data uses a separate browser storage key per account, root name and entry path. It does not sync between devices.
+Cloud saves a new project in a single transaction including byte comparison and owner quota enforcement. On R2 and device workspaces, file operations use the existing per-file fallback. React compilation and Node syntax checks are recorded separately. Preview data is local to this browser, account and file path.
+
+Thinking is optional. On send it requests a short public plan alongside the router request. Toggling it does not send the draft. Raw reasoning fields are ignored.
+
 - The Cloud compiler bundles the installed React and React DOM packages using esbuild. App.jsx can import React hooks. Project code runs in the preview frame. The server does not run generated install scripts. For a trusted React export, review the files, run `npm install` then `npm run build` in its folder to recreate index.html. Editing App.jsx alone does not update a previously exported bundle.
-- For existing HTML work use search, lines, patch and test_app. Supply the HTML path and a JSON string of steps. Simple sibling JS and CSS references are supported. Network resources, arbitrary npm dependencies and external navigation flows are outside the preview test contract.
+- For existing HTML work use search, lines, patch and static checks. Simple sibling JS and CSS references are supported. Network resources, arbitrary npm dependencies and external navigation flows are outside the preview test contract.
 
 ## Agent terminal and task reports
 

@@ -95,7 +95,6 @@ export function terminalSession(
         "mkdir",
         "github",
         "shell",
-        "test_app",
         "check_json",
         "build_app",
         "curl",

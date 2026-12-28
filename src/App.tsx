@@ -211,8 +211,9 @@ export default function App() {
       const context = await buildContext(chatId, userPrompt, effectiveSystemPrompt, userBio, pinnedInstructions, currentId, userPrompt);
 
       const {answer,trace,sources} = await runAgent(context,activeModel,temperature,controller.signal,
-        content=>db.messages.update(assistantMessageId,{content}),isWebSearchActive)
-      const cleanedText = trace.length ? answer : await processMemoryMarkers(answer,userPrompt,context.enabled);
+        content=>db.messages.update(assistantMessageId,{content}),isWebSearchActive,useChatStore.getState().thinking)
+      const usedTools = trace.some(line=>!line.startsWith("Plan · "));
+      const cleanedText = usedTools ? answer : await processMemoryMarkers(answer,userPrompt,context.enabled);
 
       const generationTime = Date.now() - startTime;
       const tokenCount = estimateTokens(cleanedText);
@@ -229,7 +230,7 @@ export default function App() {
 
       // Check for image generation trigger (excluding markdown code blocks to avoid false triggers)
       const textWithoutCode = cleanedText.replace(/```[\s\S]*?```/g, '');
-      if (!trace.length && textWithoutCode.includes('GENERATE_IMAGE:')) {
+      if (!usedTools && textWithoutCode.includes('GENERATE_IMAGE:')) {
         const imageMatch = textWithoutCode.match(/GENERATE_IMAGE:\s*(.+)$/m);
         if (imageMatch?.[1]) {
           triggerImageGeneration(chatId, imageMatch[1].trim());

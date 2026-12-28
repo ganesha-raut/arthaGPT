@@ -98,6 +98,8 @@ interface ChatState {
   temperature: number;
   pinnedInstructions: string;
   activePersonaId: PersonaId;
+  thinking:boolean;
+  setThinking:(active:boolean)=>void;
   isWebSearchActive: boolean;
   activeSandboxCode: string | null;
 
@@ -150,6 +152,8 @@ export const useChatStore = create<ChatState>((set) => ({
   temperature: 0.7,
   pinnedInstructions: '',
   activePersonaId: 'default',
+  thinking:localStorage.getItem("artha-thinking")==="on",
+  setThinking:(thinking)=>{set({thinking});localStorage.setItem("artha-thinking",thinking?"on":"off")},
   isWebSearchActive: false,
   activeSandboxCode: null,
 

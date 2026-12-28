@@ -335,3 +335,32 @@ def test_react_compiler_and_native_node_check():
     assert result.json()["exitCode"] == 0
     invalid = c.post("/api/ai/compile", json={"source": "export default <button>"})
     assert invalid.status_code == 422
+
+
+def test_project_batch(monkeypatch):
+    c, _ = register()
+    other, _ = register()
+    project = {
+        "dir": "Projects/demo-123abc",
+        "files": {
+            "index.html": "<main>नमस्कार</main>",
+            "App.jsx": "export default function App(){}",
+        },
+    }
+
+    def save():
+        return c.post("/api/projects", json=project)
+
+    assert save().json() == {"verified": True, "count": 2}
+    project["files"]["index.html"] = "other"
+    assert save().status_code == 409
+    url = "/api/files/read?path=Projects/demo-123abc/index.html"
+    assert "नमस्कार" in c.get(url).text
+    assert other.get(url).status_code == 404
+    project["dir"] = "Projects/new"
+    project["files"]["../evil"] = "x"
+    assert save().status_code == 400
+    del project["files"]["../evil"]
+    monkeypatch.setenv("WORKSPACE_BYTES", "1")
+    assert save().status_code == 413
+    assert c.get("/api/files/stat?path=Projects/new").status_code == 404

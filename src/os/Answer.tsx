@@ -43,9 +43,12 @@ export function Answer({
   compact?: boolean;
   streaming?: boolean;
 }) {
+  const workPlan = trace.find((line) => line.startsWith("Plan · "))?.slice(7);
   const preview = trace
     .at(-1)
-    ?.match(/^✓ \d+ steps × 2 sizes · (Projects\/[\w-]+\/index\.html)$/)?.[1];
+    ?.match(
+      /^✓ (?:Saved|\d+ steps × 2 sizes) · (Projects\/[\w-]+\/index\.html)$/,
+    )?.[1];
   const [active, select] = useState<number | null>(null);
   const [reportLabel, setReportLabel] = useState("Copy task report");
   const [copied, copy] = useState("");
@@ -103,6 +106,7 @@ export function Answer({
           </button>
         )}
       </div>
+      {workPlan && !streaming && <p className="work-plan">{workPlan}</p>}
       {!streaming && prompt && (
         <details className="task-report">
           <summary>Task report</summary>

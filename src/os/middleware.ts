@@ -74,8 +74,6 @@ export function toolMiddleware() {
               : value?.exitCode === 0
                 ? "Exit 0"
                 : "";
-    if (ok && call.name === "test_app")
-      return { ok, summary: "Interactions passed at 390px and 1280px" };
     if (ok && call.name === "build_app")
       return { ok, summary: "Saved " + value.dir };
     if (ok && Array.isArray(value?.rows))

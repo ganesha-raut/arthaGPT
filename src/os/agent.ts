@@ -1,3 +1,4 @@
+import { requestPlan } from "./plan";
 import { approve } from "./approval";
 import { collectCitations } from "./answer";
 import { cloudRoot, cloudFetch } from "../cloud";
@@ -184,7 +185,6 @@ type Args = {
   name: string;
   command: string;
   files: string[];
-  checks: string;
 };
 export async function execute(
   root: Root,
@@ -226,24 +226,6 @@ export async function execute(
       if (hits.length === 35 || row.number >= 8000) break;
     }
     return { hits };
-  }
-  if (tool === "test_app") {
-    if (!/\.html?$/i.test(path)) throw Error("Choose an HTML entry page");
-    const steps = JSON.parse(a.checks);
-    if (!Array.isArray(steps) || !steps.length || steps.length > 24)
-      throw Error("Provide 1-24 test steps");
-    if (
-      !(await requestApproval(
-        "Test " +
-          path +
-          " with temporary browser data? The isolated preview can run local JS and load sibling styles and scripts.",
-      ))
-    )
-      throw Error("Declined");
-    const { appHtml, testApp } = await import("./appFrame");
-    const html = await appHtml(root, path);
-    for (const width of [390, 1280]) await testApp(html, steps, width, signal);
-    return { steps: steps.length, passedAt: [390, 1280] };
   }
   if (tool === "check_json") {
     const data = JSON.parse(await textFile(await read(root, path)));
@@ -499,6 +481,7 @@ export async function runAgent(
   signal: AbortSignal,
   report: (s: string) => Promise<unknown>,
   forceWeb: boolean,
+  thinking = false,
 ) {
   const requestApproval = (message: string) => approve(message, signal);
   const gateway = !model.startsWith("openai/gpt-oss-");
@@ -509,8 +492,8 @@ export async function runAgent(
     cloudRoot && (!workspace || workspace === cloudRoot)
       ? "For selected Cloud files, shell can run python -m py_compile path.py, node --check path.js, wc -l path and grep -F text path as native server checks. For execution use python path.py, node path.js or sh path.sh with approval in a disposable offline container. Include the matching path and imports in files (max 8). Example: create calc.py and test.py, shell python test.py with both files, inspect exitCode and stderr, patch the failing function then repeat. Never claim success on an error or declined run. Other commands run in an isolated browser simulation. No installed project dependencies."
       : "",
-    "You operate a task terminal. Inspect the relevant workspace before changes. For software tasks implement in files, verify with applicable commands and test the actual user workflow. Resolve failures or state precise blockers and the remaining work. Never substitute advice, a code block, ls or echo for a requested implementation. Use curl for public HTTPS endpoint checks. Respect requests for explanation or code only. Report exact paths and commands, and do not imply a syntax check tested behavior.",
-    "For a request to build a new website, frontend or interactive app use build_app immediately. For existing HTML projects inspect and patch, then run test_app with real selectors. Repair failed actions before finalizing. Never report a working UI from a write receipt alone.",
+    "You operate a task terminal. Inspect the relevant workspace before changes. For software tasks implement in files, verify with applicable commands and report only the checks performed. Resolve failures or state precise blockers and the remaining work. Never substitute advice, a code block, ls or echo for a requested implementation. Use curl for public HTTPS endpoint checks. Respect requests for explanation or code only. Report exact paths and commands, and do not imply a syntax check tested behavior.",
+    "For a request to build a new website, frontend or interactive app use build_app immediately. For existing projects inspect, patch, and run the applicable static checks. Do not run browser interaction tests or generate click scripts. Never report a working UI from a write receipt alone.",
     "For multi-step work choose a short plan, inspect only relevant paths, perform actions, then verify with observations. Example: diagnose a UI bug via tree → search for the symbol → outline → lines → patch the unique block → lines to verify. For JSON changes use check_json. For a report use mkdir if needed → create → lines. For shell checks pass exact files to the isolated shell. Report actual paths, checks and any incomplete work. Never invent edits.",
     "You are Artha, a capable research and workspace assistant. Infer the requested outcome, language, format, and detail from the full conversation. Use Devanagari Marathi for Roman Marathi unless the user asks otherwise. Give useful direct answers to simple questions.",
     "For tasks needing evidence or action, choose tools yourself. Observe results and decide what to do next: retry meaningfully after failures, read missing sections, compare sources, or check completed work. Read explicit links for questions about those pages. Start with a concise retrieval focus in the source language when inferable. Use the returned excerpts first, then fetch another section only if it adds evidence needed for the requested answer. Preserve exact paths from the user's links and ignore surrounding prose or broken punctuation. For open-ended research, start with web_search using the original name. Check entity identity before expanding the query. Seek independent corroboration where useful, distinguish first-party claims and avoid repeating failed searches. Use GitHub-flavored Markdown tables with a separator row and equal cell counts for tabular answers. Keep citations inside cells. The find and search tools are for local workspace files only. To search within a web page use read_page with a focus. Use local tools for workspace tasks.",
@@ -548,8 +531,8 @@ export async function runAgent(
   const pages: WebPage[] = [];
   let authorized = false;
   let citationRetry = false;
-  const pendingUi = new Set<string>();
-  let retryUi = false;
+
+  let retryWork = false;
   let root = workspace;
   let lastDraft = "";
   const budget = 16;
@@ -651,12 +634,14 @@ export async function runAgent(
     await report(
       [
         ...trace,
-        step ? "Checking results and next steps…" : "Planning the task…",
+        step
+          ? "Checking results and next steps…"
+          : thinking
+            ? "Thinking · requesting a plan…"
+            : "Sending request…",
       ].join("\n"),
     );
-    const missing = [...pendingUi]
-      .map((path) => "test_app " + path)
-      .concat([...pendingChecks.values()], [...terminal.pending.values()]);
+    const missing = [...pendingChecks.values(), ...terminal.pending.values()];
     if (requireChange && !changed)
       missing.push("Implement requested change in workspace");
     if (step === budget && missing.length) return incomplete(missing);
@@ -666,7 +651,7 @@ export async function runAgent(
         content:
           "Finalize from the evidence already collected. State any incomplete parts. Cite valid source IDs next to claims.",
       });
-    let response = await aiFetch("/.netlify/functions/chat", {
+    const routeRequest = aiFetch("/.netlify/functions/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -678,11 +663,21 @@ export async function runAgent(
         temperature,
         stream: gateway,
         agent: step < budget,
-        deep: true,
+        deep: thinking,
         fallbackOnLimit: true,
       }),
       signal,
     });
+    const planRequest =
+      thinking && step === 0
+        ? requestPlan(model, task, signal).then(async (plan) => {
+            if (plan) {
+              trace.push("Plan · " + plan);
+              await report(trace.join("\n"));
+            }
+          })
+        : Promise.resolve();
+    let [response] = await Promise.all([routeRequest, planRequest]);
     if (response.status === 429 && pages.length && !lastDraft) {
       trace.push(provider + " limit · summarizing compact evidence");
       await report(trace.join("\n"));
@@ -780,8 +775,8 @@ export async function runAgent(
       if (missing.length || (requireChange && !changed)) {
         if (requireChange && !changed)
           missing.push("Implement requested change in workspace");
-        if (!retryUi && step < budget) {
-          retryUi = true;
+        if (!retryWork && step < budget) {
+          retryWork = true;
           messages.push({
             role: "user",
             content:
@@ -829,7 +824,8 @@ export async function runAgent(
         task,
         model,
         signal,
-        async (line) => {
+        async (line, transient) => {
+          if (transient) return report([...trace, clean(line)].join("\n"));
           trace.push(clean(line));
           await report(trace.join("\n"));
         },
@@ -910,20 +906,14 @@ export async function runAgent(
               answer:
                 (mr
                   ? "चाचणी अयशस्वी झाली. मसुदा सेव्ह केला. "
-                  : "Browser verification failed. Draft saved in ") +
+                  : "Build check failed. Draft saved in ") +
                 built.dir +
                 "\n\n" +
                 clean(built.error),
               sources: [],
               trace,
             };
-          trace.push(
-            "✓ " +
-              built.steps +
-              " steps × 2 sizes · " +
-              built.dir +
-              "/index.html",
-          );
+          trace.push("✓ Saved · " + built.dir + "/index.html");
           return {
             answer:
               "**" +
@@ -931,9 +921,7 @@ export async function runAgent(
               "** · " +
               built.dir +
               "\n\n" +
-              (mr
-                ? "३९० आणि १२८० पिक्सेलवर चाचणी पास झाली."
-                : "Interaction checks passed at 390px and 1280px.") +
+              (mr ? "कोड सेव्ह झाला." : "Project saved.") +
               (built.terminal ? " · node --check passed" : ""),
             trace,
             sources: [],
@@ -951,13 +939,6 @@ export async function runAgent(
           requireChange = true;
         if (ok && ["create", "patch"].includes(name)) {
           const path = receipt.path;
-          if (/\.html?$/i.test(path)) pendingUi.add(path);
-          if (/\.(css|js)$/i.test(path)) {
-            const dir = path.slice(0, path.lastIndexOf("/") + 1);
-            const entries = await list(root!, dir.slice(0, -1)).catch(() => []);
-            if (entries.some((f) => f.name === "index.html"))
-              pendingUi.add(dir + "index.html");
-          }
           const cmd = syntaxCommand(path);
           if (cmd || /\.json$/i.test(path)) {
             const check = cmd ? "shell" : "check_json";
@@ -970,10 +951,6 @@ export async function runAgent(
             if (checked.ok) pendingChecks.delete(path);
             output = { ...(output as object), check: checked.output };
           }
-        }
-        if (name === "test_app") {
-          if (ok) pendingUi.delete(receipt.path);
-          else pendingUi.add(receipt.path);
         }
         if (!ok && name === "build_app")
           return incomplete(["Build failed · " + result.summary]);

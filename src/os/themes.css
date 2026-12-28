@@ -354,3 +354,46 @@ dialog.project-view {
   background: var(--soft);
   color: var(--ink);
 }
+button.thinking-toggle {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  padding: 7px 9px;
+  border-radius: 12px;
+  color: var(--secondary);
+  font-size: 12px;
+}
+button.thinking-toggle[aria-pressed="true"] {
+  background: var(--soft);
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--thumb);
+}
+.astra button,
+.astra label,
+.thinking-toggle,
+.approval button {
+  touch-action: manipulation;
+  transition:
+    background-color 75ms,
+    color 75ms;
+}
+.astra button:active,
+.thinking-toggle:active,
+.approval button:active {
+  opacity: 0.72;
+  transition: none;
+}
+@media (max-width: 600px) {
+  .thinking-toggle span {
+    display: none;
+  }
+  button.thinking-toggle {
+    flex: none;
+  }
+}
+.work-plan {
+  font-size: 0.88em;
+  opacity: 0.8;
+  border-inline-start: 2px solid currentColor;
+  padding-inline-start: 0.8em;
+}

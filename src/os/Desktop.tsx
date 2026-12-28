@@ -1,3 +1,4 @@
+import { ThinkingToggle } from "./ThinkingToggle";
 import { approve, notifyUser } from "./approval";
 import { account } from "../cloud";
 import { CloudJobs } from "./CloudJobs";
@@ -254,7 +255,7 @@ export function Desktop({
           ARTHA <small>OS</small>
         </button>
         <span className="os-status">
-          <i /> {isStreaming ? "Thinking" : "Ready"}
+          <i /> {isStreaming ? "Working" : "Ready"}
         </span>
         <div className="row">
           <span className="clock">
@@ -305,7 +306,7 @@ export function Desktop({
         </div>
       </header>
       <div className="universe">
-        <Core active={isStreaming} paused={paused || !!tab} />
+        {!chat && <Core active={isStreaming} paused={paused || !!tab} />}
       </div>
       {!chat ? (
         <section className="welcome">
@@ -408,6 +409,7 @@ export function Desktop({
               <Globe />
               {isWebSearchActive ? "Web" : "Auto"}
             </button>
+            <ThinkingToggle />
             <button
               type="button"
               onClick={settings}

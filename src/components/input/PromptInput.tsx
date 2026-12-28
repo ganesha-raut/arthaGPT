@@ -1,3 +1,4 @@
+import {ThinkingToggle} from "../../os/ThinkingToggle";
 import { notifyUser } from "../../os/approval";
 import {aiFetch} from "../../cloud";
 import React, { useRef, useEffect, useState } from 'react';
@@ -222,6 +223,7 @@ export const PromptInput: React.FC<PromptInputProps> = ({
               </button>
             )}
 
+            <ThinkingToggle/>
             {/* Web Search (Globe) Toggle */}
             <button
               type="button"

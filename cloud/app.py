@@ -236,6 +236,70 @@ def github_import(repo: str, user=current_owner):
     return github.snapshot(user, repo)
 
 
+class Project(BaseModel):
+    dir: str = Field(pattern=r"^Projects/[A-Za-z0-9_-]{1,64}$")
+    files: dict[str, str] = Field(min_length=1, max_length=8)
+
+
+@app.post("/api/projects")
+def save_project(project: Project, user=current_owner):
+    """Commit a new project and compare the stored bytes in one transaction."""
+    throttle(("projects", user), 12)
+    if os.getenv("R2_BUCKET"):
+        raise HTTPException(501, "Use object storage file API")
+    allowed = {
+        "App.jsx",
+        "main.jsx",
+        "package.json",
+        "build.mjs",
+        "index.html",
+        "bundle.js",
+        "syntax-check.js",
+    }
+    if not project.files.keys() <= allowed:
+        raise HTTPException(400, "Unexpected project file")
+    files = {
+        path_key(project.dir + "/" + name): content.encode()
+        for name, content in project.files.items()
+    }
+    if any(len(body) > 512000 for body in files.values()):
+        raise HTTPException(413, "Project file exceeds 512 KB")
+    try:
+        with DB.begin() as db:
+            db.get(User, user, with_for_update=True)
+            parent = db.get(Entry, (user, "Projects"))
+            if parent and parent.kind != "directory":
+                raise HTTPException(409, "Projects is not a folder")
+            if db.get(Entry, (user, project.dir)):
+                raise HTTPException(409, "Project already exists")
+            dirs = [project.dir] if parent else ["Projects", project.dir]
+            count, used = db.execute(
+                select(func.count(), func.sum(Entry.size)).where(Entry.owner == user)
+            ).one()
+            if count + len(files) + len(dirs) > 3000 or (used or 0) + sum(
+                map(len, files.values())
+            ) > int(os.getenv("WORKSPACE_BYTES", "64000000")):
+                raise HTTPException(413, "Workspace quota exceeded")
+            db.add_all(Entry(owner=user, path=d, kind="directory") for d in dirs)
+            db.add_all(
+                Entry(owner=user, path=k, kind="file", size=len(v), data=v)
+                for k, v in files.items()
+            )
+            db.flush()
+            stored = dict(
+                db.execute(
+                    select(Entry.path, Entry.data).where(
+                        Entry.owner == user, Entry.path.in_(files.keys())
+                    )
+                ).all()
+            )
+            if stored != files:
+                raise HTTPException(500, "Project verification failed")
+    except IntegrityError:
+        raise HTTPException(409, "Project name in use")
+    return {"verified": True, "count": len(files)}
+
+
 class Command(BaseModel):
     approved: bool = False
     command: str = Field(max_length=1500)

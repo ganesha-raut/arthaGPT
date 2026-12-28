@@ -1,11 +1,7 @@
 const str = { type: "string" };
 const specs = {
-  test_app: [
-    'Verify an existing HTML entry with inline JS or sibling CSS/JS, isolated test storage and two screen sizes. checks is a JSON string containing steps such as [{"fill":"#name","value":"Ada"},{"click":"#save"},{"expect":"#list","text":"Ada"}]. Use actual selectors and a visible text change. Inspect errors and patch, then retest.',
-    {path:str, checks:str},
-  ],
   build_app: [
-    "Use first to implement a NEW runnable frontend, site, interactive demo, landing page or app. Creates a new Projects directory, builds with installed React when requested, exercises actions in a browser and repairs failures. Supply short project name, framework html or react, and detailed functional and visual brief. Never use for explanations, snippets or edits to existing files.",
+    "Use first to implement a NEW runnable frontend, site, interactive demo, landing page or app. Creates a new Projects directory, builds with installed React when requested, checks syntax without simulating clicks. Supply short project name, framework html or react, and detailed functional and visual brief. Never use for explanations, snippets or edits to existing files.",
     {name:str, framework:{type:"string",enum:["html","react"]},brief:str},
   ],
   curl: [
