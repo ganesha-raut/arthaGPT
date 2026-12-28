@@ -19,6 +19,7 @@ export function toolMiddleware() {
         "outline",
         "check_json",
         "lines",
+        "read_file",
         "patch",
         "remove",
         "create",
@@ -29,7 +30,7 @@ export function toolMiddleware() {
       throw Error("Supply a workspace file or folder path");
     if (name === "patch" && !seen.has(path))
       throw Error(
-        "Inspect the target with lines first, then patch the exact text.",
+        "Inspect the target with read_file or lines first, then patch the exact text.",
       );
     const key = name + JSON.stringify(args, Object.keys(args).sort());
     if (failures.has(key))
@@ -48,7 +49,12 @@ export function toolMiddleware() {
         ("exitCode" in value && value.exitCode !== 0))
     );
     if (!ok) failures.add(call.key);
-    if (ok && call.name === "lines" && Array.isArray(output) && output.length)
+    if (
+      ok &&
+      (call.name === "lines" || call.name === "read_file") &&
+      ((Array.isArray(output) && output.length) ||
+        (value && Array.isArray(value.lines) && value.lines.length))
+    )
       seen.add(call.path);
     if (ok && changing.has(call.name)) {
       seen.delete(call.path);

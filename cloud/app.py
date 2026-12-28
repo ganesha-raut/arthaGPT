@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.exc import IntegrityError
 
-from . import github, tasks, terminal
+from . import github, tasks, terminal, terminal_manager, web_scraper
 from .bridge import AdapterResponse, packet
 from .storage import (
     DB,
@@ -502,6 +502,76 @@ def forget(data: dict, user=current_owner):
             stmt = stmt.where(Recall.name == data.get("name", ""))
         db.execute(stmt)
     return {"ok": True}
+
+
+@app.post("/api/tasks/start")
+async def api_task_start(data: dict, user=current_owner):
+    try:
+        return await terminal_manager.start_task(
+            user,
+            str(data.get("command", "")),
+            cwd=str(data.get("cwd", "")),
+            is_daemon=bool(data.get("isDaemon", False)),
+            wait_ms=int(data.get("waitMs", 1500)),
+        )
+    except (ValueError, RuntimeError) as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.get("/api/tasks")
+def api_task_list(user=current_owner):
+    return {"tasks": terminal_manager.list_tasks(user)}
+
+
+@app.get("/api/tasks/{task_id}")
+def api_task_status(task_id: str, user=current_owner):
+    try:
+        return terminal_manager.get_task_status(user, task_id)
+    except KeyError as exc:
+        raise HTTPException(404, str(exc)) from exc
+
+
+@app.post("/api/tasks/{task_id}/input")
+async def api_task_input(task_id: str, data: dict, user=current_owner):
+    try:
+        return await terminal_manager.send_input(
+            user, task_id, str(data.get("input", ""))
+        )
+    except (KeyError, RuntimeError) as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.post("/api/tasks/{task_id}/kill")
+async def api_task_kill(task_id: str, user=current_owner):
+    try:
+        return await terminal_manager.kill_task(user, task_id)
+    except KeyError as exc:
+        raise HTTPException(404, str(exc)) from exc
+
+
+@app.post("/api/web/search")
+async def api_web_search(data: dict, user=current_owner):
+    throttle("web:" + user, 20)
+    try:
+        return await web_scraper.web_search_py(
+            str(data.get("query", "")),
+            max_results=int(data.get("maxResults", 8)),
+        )
+    except Exception as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.post("/api/web/scrape")
+async def api_web_scrape(data: dict, user=current_owner):
+    throttle("web:" + user, 20)
+    try:
+        return await web_scraper.scrape_page_py(
+            str(data.get("url", "")),
+            selector=str(data.get("selector", "")),
+            max_chars=int(data.get("maxChars", 8000)),
+        )
+    except Exception as exc:
+        raise HTTPException(400, str(exc)) from exc
 
 
 app.mount("/assets", StaticFiles(directory=BASE / "dist/assets", check_dir=False))

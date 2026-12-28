@@ -1,3 +1,4 @@
+import { listAllSkills, loadSkillDoc } from "./skills";
 import { requestPlan } from "./plan";
 import { approve } from "./approval";
 import { collectCitations } from "./answer";
@@ -40,15 +41,55 @@ function safe(path: string) {
     throw Error("Restricted workspace path");
   return path;
 }
-const skills: Record<string, string> = {
-  review:
-    "Search call sites and relevant tests. Identify correctness risks with file and line evidence. Apply a minimal patch only if requested.",
-  plan: "Break work into small steps. List dependencies and acceptance checks. Verify outcomes with tools.",
-  marathi:
-    "Respond in natural Marathi with exact technical names and concise examples.",
-  research:
-    "Distinguish evidence from assumptions. Quote file paths and line numbers and flag missing evidence.",
-};
+function globToRegex(pattern: string): RegExp {
+  const escaped = pattern
+    .trim()
+    .replace(/[.+^${}()|[\]\\]/g, "\\$&")
+    .replace(/\*\*\//g, "(?:.*/)?")
+    .replace(/\*\*/g, ".*")
+    .replace(/\*/g, "[^/]*")
+    .replace(/\?/g, "[^/]");
+  return new RegExp("^" + escaped + "$", "i");
+}
+async function loadProjectInstructions(root: Root): Promise<string> {
+  for (const file of ["ARTHA.md", "AGENTS.md", "CLAUDE.md"]) {
+    try {
+      const content = await textFile(await read(root, file));
+      if (content.trim()) {
+        return `\nProject instructions (${file}):\n${clean(content.trim()).slice(0, 3000)}`;
+      }
+    } catch {
+      // Optional project instruction file not present.
+    }
+  }
+  return "";
+}
+function compactMessages(messages: unknown[], maxChars = 38000): number {
+  const total = () =>
+    messages.reduce<number>((sum, m) => {
+      const rec = m as { content?: unknown };
+      return sum + (typeof rec.content === "string" ? rec.content.length : 120);
+    }, 0);
+  if (total() <= maxChars) return 0;
+  let compacted = 0;
+  const keepTail = 6;
+  const limit = Math.max(1, messages.length - keepTail);
+  for (let i = 1; i < limit && total() > maxChars; i++) {
+    const msg = messages[i] as { role?: string; content?: unknown };
+    if (
+      msg.role === "tool" &&
+      typeof msg.content === "string" &&
+      msg.content.length > 320
+    ) {
+      msg.content = JSON.stringify({
+        compacted: true,
+        summary: msg.content.slice(0, 220),
+      });
+      compacted++;
+    }
+  }
+  return compacted;
+}
 async function* lines(file: File, signal: AbortSignal) {
   const reader = file.stream().getReader();
   const decoder = new TextDecoder("utf-8", { fatal: true });
@@ -176,6 +217,11 @@ function exec(
 type Args = {
   path?: string;
   query: string;
+  pattern?: string;
+  glob?: string;
+  caseInsensitive?: boolean;
+  offset?: number;
+  limit?: number;
   start: number;
   end: number;
   before: string;
@@ -183,6 +229,8 @@ type Args = {
   content: string;
   repo: string;
   name: string;
+  question?: string;
+  todos?: { id: string; content: string; status: string }[];
   command: string;
   files: string[];
 };
@@ -256,6 +304,82 @@ export async function execute(
       .map((e) => e.name + (e.kind === "directory" ? "/" : ""));
   if (tool === "find" || tool === "search")
     return scan(root, path, a.query, tool === "find", signal);
+  if (tool === "glob") {
+    if (!a.pattern?.trim()) throw Error("Provide a glob pattern");
+    const rx = globToRegex(a.pattern);
+    const hits: string[] = [];
+    const queue = [path];
+    let count = 0;
+    while (queue.length && count < 1500 && hits.length < 40) {
+      signal.throwIfAborted();
+      const next = queue.shift()!;
+      for (const entry of await list(root, next)) {
+        if (hidden.test(entry.name)) continue;
+        const name = [next, entry.name].filter(Boolean).join("/");
+        if (++count > 1500) break;
+        if (entry.kind === "directory") queue.push(name);
+        else if (rx.test(name)) {
+          hits.push(name);
+          if (hits.length >= 40) break;
+        }
+      }
+    }
+    return { hits, limited: queue.length > 0 || hits.length >= 40 };
+  }
+  if (tool === "grep") {
+    if (!a.pattern?.trim()) throw Error("Provide a search pattern");
+    const flags = a.caseInsensitive ? "i" : "";
+    let rx: RegExp;
+    try {
+      rx = new RegExp(a.pattern, flags);
+    } catch {
+      rx = new RegExp(a.pattern.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), flags);
+    }
+    const globRx = a.glob?.trim() ? globToRegex(a.glob) : null;
+    const hits: string[] = [];
+    const queue = [path];
+    let count = 0;
+    let bytes = 0;
+    while (queue.length && count < 1500 && hits.length < 30 && bytes < 12000000) {
+      signal.throwIfAborted();
+      const next = queue.shift()!;
+      let entries;
+      try {
+        entries = await list(root, next);
+      } catch (e) {
+        if (!next || (e as Error).name !== "TypeMismatchError") throw e;
+        entries = null;
+      }
+      for (const entry of entries ?? [null]) {
+        const name = entry ? [next, entry.name].filter(Boolean).join("/") : next;
+        if (entry && hidden.test(entry.name)) continue;
+        if (++count > 1500 || hits.length >= 30 || bytes >= 12000000) break;
+        if (entry?.kind === "directory") {
+          queue.push(name);
+          continue;
+        }
+        if (
+          /\.(png|pdf|zip|jpg|woff2?|mp4|webp)$/i.test(name) ||
+          (globRx && !globRx.test(name))
+        )
+          continue;
+        try {
+          const file = await read(root, safe(name));
+          if (file.size > 3000000) continue;
+          bytes += file.size;
+          for await (const { number, line } of lines(file, signal)) {
+            if (rx.test(line)) {
+              hits.push(`${name}:${number}: ${line.slice(0, 200)}`);
+              if (hits.length >= 30) break;
+            }
+          }
+        } catch {
+          signal.throwIfAborted();
+        }
+      }
+    }
+    return { hits, limited: queue.length > 0 || hits.length >= 30 };
+  }
   if (tool === "lines") {
     const start = Math.max(1, Math.floor(a.start || 1)),
       end = Math.min(start + 59, a.end || start + 19);
@@ -267,13 +391,37 @@ export async function execute(
     }
     return result;
   }
+  if (tool === "read_file") {
+    const offset = Math.max(1, Math.floor(a.offset || 1));
+    const limit = Math.min(250, Math.max(1, Math.floor(a.limit || 120)));
+    const end = offset + limit - 1;
+    const result: string[] = [];
+    let totalLines = 0;
+    for await (const row of lines(await read(root, path), signal)) {
+      totalLines = row.number;
+      if (row.number >= offset && row.number <= end) {
+        result.push(`${row.number} | ${row.line.slice(0, 400)}`);
+      }
+    }
+    return {
+      path,
+      offset,
+      returned: result.length,
+      totalLines,
+      lines: result,
+    };
+  }
+  if (tool === "list_skills") {
+    return { skills: await listAllSkills(root) };
+  }
   if (tool === "skill") {
-    if (Object.prototype.hasOwnProperty.call(skills, a.name))
-      return skills[a.name];
-    return (await textFile(await read(root, safe("Skills/" + a.name)))).slice(
-      0,
-      1800,
-    );
+    return loadSkillDoc(root, a.name);
+  }
+  if (tool === "ask_user") {
+    const q = String(a.question || "").trim();
+    if (!q) throw Error("Provide a question");
+    const ok = await requestApproval(q);
+    return { confirmed: ok };
   }
   if (tool === "shell") {
     const files: Record<string, string> = {};
@@ -447,7 +595,7 @@ export async function execute(
   const at = text.indexOf(a.before);
   if (at === -1 || at !== text.lastIndexOf(a.before))
     throw Error("Expected one exact match. Search again.");
-  if (a.before.length + a.after.length > 1600)
+  if (a.before.length + a.after.length > 4000)
     throw Error("Use a smaller patch");
   if (
     !(await requestApproval(
@@ -472,6 +620,8 @@ const webTools = new Set([
   "web_search",
   "read_page",
   "video_transcript",
+  "python_search",
+  "python_scrape",
 ]);
 
 export async function runAgent(
@@ -535,7 +685,7 @@ export async function runAgent(
   let retryWork = false;
   let root = workspace;
   let lastDraft = "";
-  const budget = 16;
+  const budget = 24;
 
   async function executeWeb(
     name: string,
@@ -545,8 +695,60 @@ export async function runAgent(
       focus?: string;
       offset?: number;
       id?: string;
+      selector?: string;
+      maxResults?: number;
     },
   ) {
+    if (name === "python_search") {
+      if (cloudRoot) {
+        const res = await cloudFetch("/api/web/search", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            query: (args.query ?? "").trim().slice(0, 280),
+            maxResults: args.maxResults ?? 8,
+          }),
+          signal,
+        });
+        if (res.ok) return res.json();
+      }
+      // Fallback to standard web_search if Cloud endpoint is unavailable
+      name = "web_search";
+    }
+    if (name === "python_scrape") {
+      if (cloudRoot) {
+        const res = await cloudFetch("/api/web/scrape", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            url: normalizeLink(args.url ?? ""),
+            selector: args.selector ?? "",
+          }),
+          signal,
+        });
+        if (res.ok) {
+          const scraped = (await res.json()) as {
+            url: string;
+            title?: string;
+            text?: string;
+            headings?: string[];
+            links?: { text: string; url: string }[];
+          };
+          const page = {
+            title: scraped.title || scraped.url,
+            url: scraped.url,
+            text: (scraped.text || "").slice(0, 2700),
+            headings: scraped.headings,
+          };
+          pages.push(page);
+          return {
+            ...scraped,
+            sources: [{ id: "S" + pages.length, ...page }],
+          };
+        }
+      }
+      name = "read_page";
+    }
     if (name === "video_transcript") {
       if (!/^[\w-]{11}$/.test(args.id ?? "")) throw Error("Invalid video ID");
       const response = await aiFetch(
@@ -651,6 +853,10 @@ export async function runAgent(
         content:
           "Finalize from the evidence already collected. State any incomplete parts. Cite valid source IDs next to claims.",
       });
+    const compactedCount = compactMessages(messages);
+    if (compactedCount > 0) {
+      trace.push(`Context compacted · ${compactedCount} older tool results`);
+    }
     const routeRequest = aiFetch("/.netlify/functions/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -806,7 +1012,7 @@ export async function runAgent(
       }
       return { answer: cited.answer, trace, sources: cited.sources };
     }
-    if (calls.length > 4 || step === budget)
+    if (calls.length > 6 || step === budget)
       throw Error("Task tool limit reached");
     return calls;
   }
@@ -816,6 +1022,123 @@ export async function runAgent(
     args: Record<string, unknown>,
   ): Promise<unknown> {
     if (webTools.has(name)) return executeWeb(name, args);
+    if (name === "todo_write") {
+      const todos = Array.isArray(args.todos) ? args.todos : [];
+      const summary = todos
+        .slice(0, 12)
+        .map((t: { status?: string; content?: string }) => {
+          const mark =
+            t.status === "completed"
+              ? "✓"
+              : t.status === "in_progress"
+                ? "▶"
+                : "○";
+          return `${mark} ${clean(String(t.content || "")).slice(0, 80)}`;
+        })
+        .join(" | ");
+      if (summary) {
+        trace.push("Checklist · " + summary);
+        await report(trace.join("\n"));
+      }
+      return { updated: todos.length, todos };
+    }
+    if (name === "start_task") {
+      if (!cloudRoot) throw Error("Cloud terminal requires Cloud workspace");
+      const cmd = String(args.command || "").trim();
+      if (!cmd) throw Error("Provide a command");
+      const isDaemon = Boolean(args.isDaemon);
+      if (
+        !(await requestApproval(
+          `Run Cloud ${isDaemon ? "background server" : "terminal"}?\n${cmd}`,
+        ))
+      )
+        throw Error("Declined");
+      const res = await cloudFetch("/api/tasks/start", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ command: cmd, isDaemon }),
+        signal,
+      });
+      const data = await res.json();
+      if (!res.ok) throw Error(data?.detail || "Task start failed");
+      return data;
+    }
+    if (name === "manage_task") {
+      if (!cloudRoot) throw Error("Cloud terminal requires Cloud workspace");
+      const action = String(args.action || "list");
+      const taskId = encodeURIComponent(String(args.taskId || ""));
+      if (action === "list") {
+        const res = await cloudFetch("/api/tasks", { signal });
+        if (!res.ok) throw Error("Failed to list tasks");
+        return res.json();
+      }
+      if (!taskId) throw Error("Provide taskId");
+      if (action === "status") {
+        const res = await cloudFetch(`/api/tasks/${taskId}`, { signal });
+        if (!res.ok) throw Error("Task not found");
+        return res.json();
+      }
+      if (action === "send_input") {
+        const res = await cloudFetch(`/api/tasks/${taskId}/input`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ input: String(args.input || "") }),
+          signal,
+        });
+        const data = await res.json();
+        if (!res.ok) throw Error(data?.detail || "Failed to send input");
+        return data;
+      }
+      if (action === "kill") {
+        const res = await cloudFetch(`/api/tasks/${taskId}/kill`, {
+          method: "POST",
+          body: "{}",
+          signal,
+        });
+        const data = await res.json();
+        if (!res.ok) throw Error(data?.detail || "Failed to kill task");
+        return data;
+      }
+      throw Error("Unsupported manage_task action");
+    }
+    if (name === "spawn_subagent") {
+      const role = clean(String(args.role || "specialist")).slice(0, 40);
+      const subTask = String(args.task || "").trim();
+      if (!subTask) throw Error("Provide a subagent task");
+      trace.push(`Subagent (${role}) · started`);
+      await report(trace.join("\n"));
+      const res = await aiFetch("/.netlify/functions/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model,
+          temperature: 0.1,
+          stream: false,
+          max_tokens: 900,
+          fallbackOnLimit: true,
+          messages: [
+            {
+              role: "system",
+              content: `You are Artha Subagent (${role}). Complete the delegated task concisely with exact facts, code paths, or step-by-step findings. Do not invent results.`,
+            },
+            {
+              role: "user",
+              content:
+                (inventorySummary
+                  ? `Workspace summary: ${inventorySummary}\n\n`
+                  : "") + subTask.slice(0, 4000),
+            },
+          ],
+        }),
+        signal,
+      });
+      if (!res.ok) throw Error(`Subagent HTTP ${res.status}`);
+      const completion = await readCompletion(res, async () => {});
+      const output = String(completion.choices?.[0]?.message?.content || "");
+      trace.push(`Subagent (${role}) · completed`);
+      await report(trace.join("\n"));
+      return { role, output: clean(output).slice(0, 3000) };
+    }
     if (name === "build_app") {
       const { buildApp } = await import("./buildApp");
       return buildApp(
@@ -877,6 +1200,12 @@ export async function runAgent(
                 sources: [],
               };
             authorized = true;
+            const projectDocs = await loadProjectInstructions(root);
+            if (projectDocs) {
+              const sys = messages[0] as { role: string; content: string };
+              sys.content += projectDocs;
+              trace.push("Loaded project instructions (ARTHA.md/AGENTS.md)");
+            }
             const inventory = await terminal.run("list", { path: "" }, invoke);
             if (inventory.ok && Array.isArray(inventory.output)) {
               const entries = inventory.output.slice(0, 15).join(", ");

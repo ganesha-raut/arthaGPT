@@ -49,6 +49,48 @@ const specs = {
     "Read selected lines, 1-based inclusive, maximum 60. Search first.",
     { path: str, start: { type: "integer" }, end: { type: "integer" } },
   ],
+  read_file: [
+    "Read up to 250 lines from a UTF-8 file starting at offset (1-based). Use for inspecting code before patching.",
+    { path: str, offset: { type: "integer" }, limit: { type: "integer" } },
+  ],
+  glob: [
+    "Find workspace files matching a glob pattern (e.g. '**/*.ts', 'src/**/*.tsx', '*.json').",
+    { path: str, pattern: str },
+  ],
+  grep: [
+    "Search text or regex inside workspace files with optional glob filter and caseInsensitive flag.",
+    {
+      path: str,
+      pattern: str,
+      glob: str,
+      caseInsensitive: { type: "boolean" },
+    },
+  ],
+  todo_write: [
+    "Create or update the live step-by-step task checklist for multi-step work.",
+    {
+      todos: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: {
+            id: str,
+            content: str,
+            status: {
+              type: "string",
+              enum: ["pending", "in_progress", "completed"],
+            },
+          },
+          required: ["id", "content", "status"],
+          additionalProperties: false,
+        },
+      },
+    },
+  ],
+  ask_user: [
+    "Ask the user a short clarifying question when requirements or choices are ambiguous.",
+    { question: str },
+  ],
   create: [
     "Create a new UTF-8 text file including parent directories. Never overwrite.",
     { path: str, content: str },
@@ -65,13 +107,44 @@ const specs = {
     "Install a public GitHub source snapshot under GitHub using owner/name. Only if requested.",
     { repo: str },
   ],
+  list_skills: [
+    "List all available built-in and workspace SKILL.md skills with their descriptions.",
+    {},
+  ],
   skill: [
-    "Load an available skill by name: review, plan, research, marathi or a file name inside Skills.",
+    "Load an available skill by name (e.g. systematic-debugging, code-review, feature-plan, test-and-verify, research, marathi, or a workspace skill).",
     { name: str },
   ],
   shell: [
     "Run a short Bash command in a temporary isolated shell. files lists relative text file paths to copy into the shell. Use for grep, sed, awk, sort, wc, jq and testing shell scripts. No network or persistence. Only in Cloud with approval, run python path.py, node path.js or sh path.sh in an offline container. Use patch/create for durable changes.",
     { command: str, files: { type: "array", items: str } },
+  ],
+  start_task: [
+    "Start a persistent Cloud terminal process or background server (e.g. pip/npm install, python script, or dev server). Supports multiple concurrent terminals.",
+    {
+      command: str,
+      isDaemon: { type: "boolean" },
+    },
+  ],
+  manage_task: [
+    "List, inspect logs, send stdin input, or kill running Cloud terminal tasks and background servers.",
+    {
+      action: { type: "string", enum: ["list", "status", "send_input", "kill"] },
+      taskId: str,
+      input: str,
+    },
+  ],
+  python_search: [
+    "Search the web using Python (DuckDuckGo HTML) and return clean titles, URLs, and snippets.",
+    { query: str, maxResults: { type: "integer" } },
+  ],
+  python_scrape: [
+    "Scrape a public HTTPS webpage using Python and extract clean text, headings, and links.",
+    { url: str, selector: str },
+  ],
+  spawn_subagent: [
+    "Delegate a focused sub-task (e.g. researcher, reviewer, coder, tester) to an isolated subagent and return its concise findings.",
+    { role: str, task: str },
   ],
 };
 export const tools = Object.entries(specs).map(

@@ -28,7 +28,9 @@ export function command(name: string, args: Record<string, unknown>) {
       args.url ||
       args.path ||
       args.repo ||
+      args.pattern ||
       args.query ||
+      args.question ||
       args.name ||
       args.id ||
       "",
