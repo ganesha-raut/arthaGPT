@@ -13,6 +13,7 @@ const req = new Request(url, {
   body: method === "POST" ? JSON.stringify(data) : undefined,
 });
 async function run() {
+  if (op === "compile") return (await import("../netlify/functions/compile.mjs")).default(req);
   if (op === "chat") return chat(req);
   if (op === "web-search") return web(req);
   if (op === "repository") return repo(req);

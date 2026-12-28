@@ -32,6 +32,13 @@ const netlifyFunctionEmulator = () => ({
             res.end(JSON.stringify(await catalog(gatewayKey, key)))
             return
           }
+          if (functionName === 'compile') {
+            const {default: compile} = await import('./netlify/functions/compile.mjs')
+            const result = await compile(new Request(url,{method:"POST",body}))
+            res.writeHead(result.status,{"Content-Type":"application/json"})
+            res.end(await result.text())
+            return
+          }
           if (functionName === 'repository') {
             const result = await archive(url.searchParams.get('repo') || '')
             res.statusCode = result.status

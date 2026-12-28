@@ -40,6 +40,9 @@ export function Answer({
   compact?: boolean;
   streaming?: boolean;
 }) {
+  const preview = trace
+    .at(-1)
+    ?.match(/^✓ \d+ steps × 2 sizes · (Projects\/[\w-]+\/index\.html)$/)?.[1];
   const [active, select] = useState<number | null>(null);
   const [copied, copy] = useState("");
   const { markdown, suggestions, question, unmatched } = presentation(
@@ -136,6 +139,20 @@ export function Answer({
         content={markdown}
         sourceLinks={sources.map((s) => (domain(s.url) ? s.url : ""))}
       />
+      {preview && (
+        <button
+          className="answer-follow"
+          onClick={async () => {
+            try {
+              await (await import("./agent")).previewProject(preview);
+            } catch (e) {
+              (await import("./approval")).notifyUser((e as Error).message);
+            }
+          }}
+        >
+          Open app <ArrowUpRight />
+        </button>
+      )}
       {unmatched && !streaming && (
         <div className="answer-warning">
           <AlertCircle />

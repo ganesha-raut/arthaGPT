@@ -336,6 +336,18 @@ export function Workspace({
                           {n}
                         </button>
                       ))}
+                    {items.some((f) => f.name === "index.html") && (
+                      <button
+                        onClick={() =>
+                          run(async () => {
+                            const { openApp } = await import("./appFrame");
+                            await openApp(root!, path("index.html"));
+                          })
+                        }
+                      >
+                        Preview app
+                      </button>
+                    )}
                     <button
                       title="Refresh folder"
                       onClick={() => run(() => browse(cwd))}

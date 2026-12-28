@@ -5,7 +5,7 @@ The original Vite client can still run by itself. A cloud login inserts the auth
 ## Deployment phases
 
 1. Start an isolated deployment and check `/healthz`. Keep the existing site and DNS unchanged.
-2. Sign up using the private invite, then sign in again. Use separate accounts to check isolation. Rotate the invite after onboarding.
+2. Create an account, sign out, and sign in again. Use separate accounts to check isolation.
 3. Verify the model list, streaming chat, Cloud Files and server checks. Test a background draft, close the tab and sign back in. Verify a second account cannot see the report.
 4. Export browser files from the previous origin and import selected ZIPs in the new workspace. Chats stay in the browser. Saved memory facts and cloud files persist on the server. Existing data from a different origin is never uploaded automatically.
 5. Back up the database and any object storage before switching DNS. Test restore on a separate database. Roll back by restoring the previous DNS target. Keep both origins until the owner verifies data migration.
@@ -71,3 +71,12 @@ Enable vector in the extensions schema and give the app role ownership of an emp
 This setting takes precedence over DATABASE_URL. Switching does not copy existing rows. Before switching an active service, stop writes, back up and migrate users, sessions, entries, jobs and memories and verify row counts. Keep the original database until verified. Removing the override returns to the old database while it exists.
 
 Run tests against a fresh disposable PostgreSQL database with vector in extensions using ARTHA_TEST_PRIVATE=1 and ARTHA_TEST_DB. Tests ignore SUPABASE_DB_URL.
+
+## Interactive web projects
+
+The model chooses a tool from the shared registry. Both the JSON gateway router and native tool-calling path expose `build_app` for new web projects and `test_app` for existing HTML entries. The LangGraph task loop asks for workspace permission. A second approval covers a new project and sandboxed browser checks.
+
+- The builder requests one complete HTML document or a default React component plus a JSON test plan. It runs the plan against disposable data in a script-enabled, opaque-origin iframe at 390 and 1280 CSS pixels. A test must exercise a click, change visible text and check an expected result. The checks also flag blank screens, overflow and uncaught errors. They do not certify every control or visual detail.
+- Build and interaction failures go back to the model for up to two repair rounds. Failed checks are reported as incomplete. On success the builder saves source, tests and a standalone index.html, reads files back and runs a native Node syntax check in Cloud. Open app loads the saved entry. Preview data uses a separate browser storage key per account, root name and entry path. It does not sync between devices.
+- The Cloud compiler bundles the installed React and React DOM packages using esbuild. App.jsx can import React hooks. Project code runs in the preview frame. The server does not run generated install scripts. For a trusted React export, review the files, run `npm install` then `npm run build` in its folder to recreate index.html. Editing App.jsx alone does not update a previously exported bundle.
+- For existing HTML work use search, lines, patch and test_app. Supply the HTML path and a JSON string of steps. Simple sibling JS and CSS references are supported. Network resources, arbitrary npm dependencies and external navigation flows are outside the preview test contract.

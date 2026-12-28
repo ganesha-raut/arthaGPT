@@ -25,6 +25,10 @@ import {
 import type { ContextPayload } from "../utils/contextEngine";
 
 let workspace: Root | undefined;
+export async function previewProject(path: string) {
+  const { openApp } = await import("./appFrame");
+  await openApp(workspace ?? cloudRoot ?? (await localRoot()), path);
+}
 export function selectRoot(root: Root) {
   workspace = root;
 }
@@ -186,6 +190,7 @@ type Args = {
   name: string;
   command: string;
   files: string[];
+  checks: string;
 };
 export async function execute(
   root: Root,
@@ -227,6 +232,24 @@ export async function execute(
       if (hits.length === 35 || row.number >= 8000) break;
     }
     return { hits };
+  }
+  if (tool === "test_app") {
+    if (!/\.html?$/i.test(path)) throw Error("Choose an HTML entry page");
+    const steps = JSON.parse(a.checks);
+    if (!Array.isArray(steps) || !steps.length || steps.length > 24)
+      throw Error("Provide 1-24 test steps");
+    if (
+      !(await requestApproval(
+        "Test " +
+          path +
+          " with temporary browser data? The isolated preview can run local JS and load sibling styles and scripts.",
+      ))
+    )
+      throw Error("Declined");
+    const { appHtml, testApp } = await import("./appFrame");
+    const html = await appHtml(root, path);
+    for (const width of [390, 1280]) await testApp(html, steps, width, signal);
+    return { steps: steps.length, passedAt: [390, 1280] };
   }
   if (tool === "check_json") {
     const data = JSON.parse(await textFile(await read(root, path)));
@@ -486,6 +509,7 @@ export async function runAgent(
     cloudRoot && workspace === cloudRoot
       ? "For selected Cloud files, shell can run python -m py_compile path.py, node --check path.js, wc -l path and grep -F text path as native server checks. For execution use python path.py, node path.js or sh path.sh with approval in a disposable offline container. Include the matching path and imports in files (max 8). Example: create calc.py and test.py, shell python test.py with both files, inspect exitCode and stderr, patch the failing function then repeat. Never claim success on an error or declined run. Other commands run in an isolated browser simulation. No installed project dependencies."
       : "",
+    "For a request to build a new website, frontend or interactive app use build_app immediately. For existing HTML projects inspect and patch, then run test_app with real selectors. Repair failed actions before finalizing. Never report a working UI from a write receipt alone.",
     "For multi-step work choose a short plan, inspect only relevant paths, perform actions, then verify with observations. Example: diagnose a UI bug via tree → search for the symbol → outline → lines → patch the unique block → lines to verify. For JSON changes use check_json. For a report use mkdir if needed → create → lines. For shell checks pass exact files to the isolated shell. Report actual paths, checks and any incomplete work. Never invent edits.",
     "You are Artha, a capable research and workspace assistant. Infer the requested outcome, language, format, and detail from the full conversation. Use Devanagari Marathi for Roman Marathi unless the user asks otherwise. Give useful direct answers to simple questions.",
     "For tasks needing evidence or action, choose tools yourself. Observe results and decide what to do next: retry meaningfully after failures, read missing sections, compare sources, or check completed work. Read explicit links for questions about those pages. Start with a concise retrieval focus in the source language when inferable. Use the returned excerpts first, then fetch another section only if it adds evidence needed for the requested answer. Preserve exact paths from the user's links and ignore surrounding prose or broken punctuation. For open-ended research, start with web_search using the original name. Check entity identity before expanding the query. Seek independent corroboration where useful, distinguish first-party claims and avoid repeating failed searches. Use GitHub-flavored Markdown tables with a separator row and equal cell counts for tabular answers. Keep citations inside cells. The find and search tools are for local workspace files only. To search within a web page use read_page with a focus. Use local tools for workspace tasks.",
@@ -516,6 +540,8 @@ export async function runAgent(
   const pages: WebPage[] = [];
   let authorized = false;
   let citationRetry = false;
+  const pendingUi = new Set<string>();
+  let retryUi = false;
   let root = workspace;
   let lastDraft = "";
   const budget = 9;
@@ -659,6 +685,23 @@ export async function runAgent(
       if (pages.length) {
         trace.push("Model request failed · HTTP " + response.status);
         if (lastDraft) {
+          if (pendingUi.size) {
+            if (!retryUi && step < budget) {
+              retryUi = true;
+              messages.push({
+                role: "user",
+                content:
+                  "A UI edit has no passing interaction test. Run test_app with the saved HTML entry and check a real action. If blocked, identify the blocker.",
+              });
+              return [];
+            }
+            return {
+              answer:
+                "Files changed, but browser verification is incomplete. Check Activity for details.",
+              trace,
+              sources: [],
+            };
+          }
           const cited = collectCitations(lastDraft, pages);
           if (cited.sources.length && !cited.invalid)
             return {
@@ -709,6 +752,23 @@ export async function runAgent(
     if (!calls?.length) {
       if (!message?.content) throw Error("Empty response");
       lastDraft = String(message.content);
+      if (pendingUi.size) {
+        if (!retryUi && step < budget) {
+          retryUi = true;
+          messages.push({
+            role: "user",
+            content:
+              "A UI edit has no passing interaction test. Run test_app with the saved HTML entry and check a real action. If blocked, identify the blocker.",
+          });
+          return [];
+        }
+        return {
+          answer:
+            "Files changed, but browser verification is incomplete. Check Activity for details.",
+          trace,
+          sources: [],
+        };
+      }
       const cited = collectCitations(lastDraft, pages);
       if (
         (cited.invalid || (pages.length && !cited.sources.length)) &&
@@ -779,6 +839,57 @@ export async function runAgent(
           }
         }
         await report([...trace, "› " + action].join("\n"));
+        if (name === "build_app") {
+          const task =
+            context.messages.filter((m) => m.role === "user").at(-1)?.content ||
+            "";
+          const { buildApp } = await import("./buildApp");
+          const built = await buildApp(
+            root!,
+            args,
+            task,
+            model,
+            signal,
+            async (line) => {
+              trace.push(clean(line));
+              await report(trace.join("\n"));
+            },
+          );
+          const mr = /[\u0900-\u097f]/.test(task);
+          if (built.error)
+            return {
+              answer:
+                (mr
+                  ? "चाचणी अयशस्वी झाली. मसुदा सेव्ह केला. "
+                  : "Browser verification failed. Draft saved in ") +
+                built.dir +
+                "\n\n" +
+                clean(built.error),
+              sources: [],
+              trace,
+            };
+          trace.push(
+            "✓ " +
+              built.steps +
+              " steps × 2 sizes · " +
+              built.dir +
+              "/index.html",
+          );
+          return {
+            answer:
+              "**" +
+              built.framework +
+              "** · " +
+              built.dir +
+              "\n\n" +
+              (mr
+                ? "३९० आणि १२८० पिक्सेलवर चाचणी पास झाली."
+                : "Interaction checks passed at 390px and 1280px.") +
+              (built.terminal ? " · node --check passed" : ""),
+            trace,
+            sources: [],
+          };
+        }
         output = isWeb
           ? await executeWeb(name, args)
           : await execute(root!, name, args, signal, approvedFolders);
@@ -803,8 +914,26 @@ export async function runAgent(
         }
         output = { error: reason };
       }
-      if (receipt) ({ ok, summary } = middleware.after(receipt, output));
-      else summary = (output as { error: string }).error;
+      if (receipt) {
+        ({ ok, summary } = middleware.after(receipt, output));
+        if (
+          ok &&
+          ["patch", "create"].includes(name) &&
+          /\.html?$/i.test(receipt.path)
+        )
+          pendingUi.add(receipt.path);
+        if (ok && name === "patch" && /\.(css|js)$/i.test(receipt.path)) {
+          const dir = receipt.path.slice(0, receipt.path.lastIndexOf("/") + 1);
+          const entries = await list(root!, dir.slice(0, -1)).catch(() => []);
+          if (entries.some((f) => f.name === "index.html"))
+            pendingUi.add(dir + "index.html");
+        }
+        if (name === "test_app") {
+          if (ok) pendingUi.delete(receipt.path);
+          else pendingUi.add(receipt.path);
+          if (ok) summary = "Interactions passed at 390px and 1280px";
+        }
+      } else summary = (output as { error: string }).error;
       const observation = output as {
         sources?: WebPage[];
         failures?: { reason: string }[];

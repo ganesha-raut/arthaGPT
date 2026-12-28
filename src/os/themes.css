@@ -282,3 +282,47 @@ dialog.approval[open] {
   background: var(--ink);
   color: var(--paper);
 }
+dialog.project-view {
+  margin: auto;
+  width: 96vw;
+  height: 94dvh;
+  max-width: none;
+  max-height: none;
+  color: var(--ink);
+  background: var(--panel);
+  padding: 0;
+  border: 1px solid var(--edge);
+  border-radius: 18px;
+  overflow: hidden;
+}
+.project-view::backdrop {
+  background: #0009;
+}
+.project-view header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 16px;
+  height: 54px;
+  gap: 12px;
+  font-size: 14px;
+}
+.project-view strong {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.project-view button {
+  flex: none;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--soft);
+  cursor: pointer;
+}
+.project-view iframe {
+  display: block;
+  background: white;
+  width: 100%;
+  height: calc(100% - 54px);
+  border: 0;
+}

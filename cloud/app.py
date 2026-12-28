@@ -344,6 +344,7 @@ async def events(ws: WebSocket):
 async def bridge(op: str, request: Request, user=current_owner):
     if op not in (
         "chat",
+        "compile",
         "web-search",
         "repository",
         "generate-image",

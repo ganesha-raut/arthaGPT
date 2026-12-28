@@ -61,7 +61,7 @@ async def open_bridge(payload):
             "node", ADAPTER, stdin=-1, stdout=-1, stderr=subprocess.DEVNULL, env=env()
         )
         try:
-            async with asyncio.timeout(95):
+            async with asyncio.timeout(180):
                 proc.stdin.write(payload)
                 await proc.stdin.drain()
                 proc.stdin.close()

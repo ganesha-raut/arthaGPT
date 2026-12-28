@@ -1,6 +1,7 @@
 """Run fixed native programs with user data on stdin, never user-supplied host code."""
 
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -67,7 +68,7 @@ def execute(owner, command, files, approved=False):
             "-c",
             "import sys; compile(sys.stdin.buffer.read(), '<workspace>', 'exec'); print('Python syntax OK')",
         ],
-        ("node", "--check"): ["node", "--check", "-"],
+        ("node", "--check"): [shutil.which("node") or "node", "--check", "-"],
     }
     argv = allowed.get(tuple(tokens))
     if len(tokens) == 3 and tokens[:2] == ["grep", "-F"]:
@@ -85,6 +86,8 @@ def execute(owner, command, files, approved=False):
                 env={"PATH": "/usr/local/bin:/usr/bin:/bin", "LANG": "C.UTF-8"},
                 timeout=5,
             )
+        except FileNotFoundError:
+            raise HTTPException(503, "Requested tool is not installed")
         except subprocess.TimeoutExpired:
             raise HTTPException(408, "Command timed out")
     return {

@@ -53,7 +53,7 @@ def test_login():
     assert c.get("/api/jobs").status_code == 401
     assert "invite" not in c.get("/home").text.lower()
     assert c.post("/api/session/register", json=credentials).status_code == 409
-    wrong = {**credentials, "password":"wrong-password-1234"}
+    wrong = {**credentials, "password": "wrong-password-1234"}
     assert c.post("/api/session/login", json=wrong).status_code == 403
     assert c.post("/api/session/login", json=credentials).status_code == 200
     assert c.get("/api/jobs", headers={"X-Artha-User": "old-tab"}).status_code == 409
@@ -318,3 +318,20 @@ def test_github_import(monkeypatch):
     monkeypatch.setenv("WORKSPACE_BYTES", "1")
     assert c.post("/api/github?repo=test/project").status_code == 413
     assert len(c.get("/api/files/list?path=GitHub").json()) == 1
+
+
+def test_react_compiler_and_native_node_check():
+    c, _ = register()
+    source = "export default function App() {return <button>Ready</button>}"
+    bundle = c.post("/api/ai/compile", json={"source": source})
+    assert bundle.status_code == 200
+    path = "Projects/check.js"
+    assert c.post(
+        "/api/files/create?path=" + path, content=bundle.json()["js"]
+    ).is_success
+    result = c.post(
+        "/api/terminal", json={"command": "node --check " + path, "files": [path]}
+    )
+    assert result.json()["exitCode"] == 0
+    invalid = c.post("/api/ai/compile", json={"source": "export default <button>"})
+    assert invalid.status_code == 422
