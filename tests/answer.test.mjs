@@ -31,3 +31,16 @@ test("plain links, arrays and code examples survive",()=>{
  const raw='[1](https://example.org) `arr[1]` [2, 3]';
  assert.equal(presentation(raw).markdown,raw);
 });
+test("escaped suggestions, remote images and malformed video cards",()=>{
+ const view=presentation(String.raw`\<ElicitationsGroup message="पुढे काय?"> \<Elicitation label="स्टॉक" query="स्टॉक तयार करा"/> \</ElicitationsGroup>
+<Image caption="नमुना" src="https://example.org/sample.png"/>
+<img src="javascript:alert(1)"/>
+[Surat market]\([**https://www.youtube.com/watch?v=Cvb4ssvg**](https://www.youtube.com/watch?v=Cvb4ssvg)
+
+Unverified text.]`);
+ assert.equal(view.question,"पुढे काय?");
+ assert.deepEqual(view.suggestions,[{label:"स्टॉक",query:"स्टॉक तयार करा"}]);
+ assert.match(view.markdown,/नमुना.*sample.png/);
+ assert.match(view.markdown,/लिंक अपूर्ण/);
+ assert.doesNotMatch(view.markdown,/Elicitation|javascript|Unverified|youtube/);
+});

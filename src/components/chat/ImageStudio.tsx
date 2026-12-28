@@ -1,3 +1,4 @@
+import { notifyUser } from "../../os/approval";
 import {aiFetch} from "../../cloud";
 import React, { useState, useEffect } from 'react';
 import { X, Image, Sparkles, Wand2, Loader2, Download, Copy, Check, Eye } from 'lucide-react';
@@ -189,7 +190,7 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({ onClose }) => {
           status: 'failed',
           updatedAt: Date.now()
         });
-        alert(`Image generation failed: ${err.message}`);
+        notifyUser(`Image generation failed: ${err.message}`);
       } finally {
         setIsGenerating(false);
       }

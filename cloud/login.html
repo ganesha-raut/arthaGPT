@@ -1,10 +1,179 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Sign in · Artha Cloud</title>
-<style>
-*{box-sizing:border-box}body{background:radial-gradient(ellipse at 32% 10%,#18324a,transparent 60%),#070d1c;color:#eef8ff;font:16px/1.55 system-ui;min-height:100dvh;display:grid;place-items:center;margin:0}main{width:min(90vw,420px);padding:30px;background:#0e192bee;border:1px solid #90ddeb33;border-radius:26px;box-shadow:0 32px 120px #02040b88}small{color:#86efde;letter-spacing:.22em}h1{font-size:28px;margin:16px 0}label{display:block;color:#bccde0;font-size:14px}input,button{display:block;width:100%;font:inherit;border:1px solid #4c688966;border-radius:12px;padding:12px;margin:6px 0 16px;background:#081224;color:white}button{cursor:pointer;background:#86efde;color:#092333;font-weight:600}button[type=button]{background:none;color:#a4d7ed;border:none;margin:0}p{font-size:14px;color:#febca6}[hidden]{display:none}
-</style></head><body><main><small>◉ ARTHA CLOUD</small><h1>Open your workspace</h1>
-<form><label>Username<input name="name" required autocomplete="username" pattern="[a-zA-Z0-9_\-]{3,40}"></label><label>Password<input name="password" type="password" required autocomplete="current-password" minlength="12" placeholder="12 or more characters"></label><label hidden>Workspace invite<input name="invite" type="password" autocomplete="off"></label><p role="alert"></p><button>Sign in</button><button type="button">Create account with invite</button></form></main>
-<script>
-const form=document.querySelector("form"),[submit,toggle]=form.querySelectorAll("button"),error=form.querySelector("p");let register=false;
-toggle.onclick=()=>{register=!register;form.invite.parentNode.hidden=!register;form.invite.required=register;form.password.autocomplete=register?"new-password":"current-password";submit.textContent=register?"Create account":"Sign in";toggle.textContent=register?"Back to sign in":"Create account with invite";error.textContent=""}
-form.onsubmit=async e=>{e.preventDefault();submit.disabled=true;try{const r=await fetch("/api/session/"+(register?"register":"login"),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(Object.fromEntries(new FormData(form)))});if(r.ok)location.replace("/home");else{const msg=(await r.json()).detail;error.textContent=typeof msg==="string"?msg:"Check your username and password."}}catch{error.textContent="Connection unavailable. Try again."}finally{submit.disabled=false}}
-</script></body></html>
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Sign in · Artha Cloud</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        font: 16px/1.55 system-ui;
+        min-height: 100dvh;
+        display: grid;
+        place-items: center;
+        margin: 0;
+      }
+      main {
+        width: min(90vw, 420px);
+        padding: 30px;
+        border: 1px solid #393a3e;
+        border-radius: 26px;
+      }
+      small {
+        letter-spacing: 0.22em;
+      }
+      h1 {
+        font-size: 28px;
+        margin: 16px 0;
+      }
+      label {
+        display: block;
+        font-size: 14px;
+      }
+      input,
+      button {
+        display: block;
+        width: 100%;
+        font: inherit;
+        border: 1px solid #7778;
+        border-radius: 12px;
+        padding: 12px;
+        margin: 6px 0 16px;
+        color: white;
+      }
+      button {
+        cursor: pointer;
+        font-weight: 600;
+      }
+      button[type="button"] {
+        background: none;
+        border: none;
+        margin: 0;
+      }
+      p {
+        font-size: 14px;
+        color: #febca6;
+      }
+      [hidden] {
+        display: none;
+      }
+      body {
+        background: #161718;
+        color: #f4f4f3;
+        color-scheme: dark;
+      }
+      main {
+        background: #202123;
+        border-color: #393a3e;
+        box-shadow: 0 8px 30px #0002;
+      }
+      small,
+      label,
+      button[type="button"] {
+        color: inherit;
+      }
+      input {
+        background: transparent;
+        color: inherit;
+        border-color: #7778;
+      }
+      button {
+        background: #f4f4f3;
+        color: #161718;
+        border: 0;
+      }
+      body.light {
+        background: white;
+        color: #19191a;
+        color-scheme: light;
+      }
+      body.light main {
+        background: white;
+        border-color: #dedfe3;
+      }
+      body.light button:not([type="button"]) {
+        background: #19191a;
+        color: white;
+      }
+      body.light p {
+        color: #97481a;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <small>◉ ARTHA CLOUD</small>
+      <h1>Open your workspace</h1>
+      <form>
+        <label
+          >Username<input
+            name="name"
+            required
+            autocomplete="username"
+            placeholder="3–40 letters, digits, _ or -"
+            pattern="[a-zA-Z0-9_\-]{3,40}" /></label
+        ><label
+          >Password<input
+            name="password"
+            type="password"
+            required
+            autocomplete="current-password"
+            minlength="12"
+            placeholder="12 or more characters"
+        /></label>
+        <p role="alert"></p>
+        <button>Sign in</button><button type="button">Create account</button>
+      </form>
+    </main>
+    <script>
+      document.body.classList.toggle(
+        "light",
+        localStorage.getItem("artha-theme") === "light",
+      );
+      const form = document.querySelector("form"),
+        [submit, toggle] = form.querySelectorAll("button"),
+        error = form.querySelector("p");
+      let register = false;
+      toggle.onclick = () => {
+        register = !register;
+        document.querySelector("h1").textContent = register
+          ? "Create your account"
+          : "Open your workspace";
+        form.password.autocomplete = register
+          ? "new-password"
+          : "current-password";
+        submit.textContent = register ? "Create account" : "Sign in";
+        toggle.textContent = register ? "Back to sign in" : "Create account";
+        error.textContent = "";
+      };
+      form.onsubmit = async (e) => {
+        e.preventDefault();
+        submit.disabled = true;
+        try {
+          const r = await fetch(
+            "/api/session/" + (register ? "register" : "login"),
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(Object.fromEntries(new FormData(form))),
+            },
+          );
+          if (r.ok) location.replace("/home");
+          else {
+            const msg = (await r.json()).detail;
+            error.textContent =
+              typeof msg === "string"
+                ? msg
+                : "Check your username and password.";
+          }
+        } catch {
+          error.textContent = "Connection unavailable. Try again.";
+        } finally {
+          submit.disabled = false;
+        }
+      };
+    </script>
+  </body>
+</html>

@@ -40,19 +40,55 @@ export function collectCitations(answer: string, pages: WebPage[]) {
 
 export function presentation(raw: string, sources: Evidence[] = []) {
   const suggestions: { label: string; query: string }[] = [];
+  let question = "";
   let unmatched = false;
+  function attr(attrs: string, key: string) {
+    const match = new RegExp(
+      "\\b" + key + "\\s*=\\s*([\"'])(.*?)\\1",
+      "is",
+    ).exec(attrs);
+    return (match?.[2] || "")
+      .trim()
+      .replaceAll("&quot;", '"')
+      .replaceAll("&amp;", "&");
+  }
   const cleaned = prose(raw, (s) =>
     s
-      .replace(/\\?<FollowUp\b([^<>]*)\/?>/gi, (_, attrs: string) => {
-        const query = attrs.match(/\bquery\s*=\s*"([^"]+)"/i)?.[1]?.trim();
-        const label = attrs.match(/\blabel\s*=\s*"([^"]+)"/i)?.[1]?.trim();
-        if (query && query.length <= 1800 && suggestions.length < 3)
-          suggestions.push({ query, label: label || query });
+      .replace(/\\?<\/?ElicitationsGroup\b([^<>]*)>/gi, (_, attrs) => {
+        question = attr(attrs, "message") || question;
         return "";
       })
-      .replace(/\\?<Image\b[^<>]*\bsrc\s*=\s*["']image_agent_tag_[^<>]*>/gi, "")
+      .replace(
+        /\\?<(?:FollowUp|Elicitation)\b([^<>]*)>/gi,
+        (_, attrs: string) => {
+          const query = attr(attrs, "query"),
+            label = attr(attrs, "label");
+          if (query && query.length <= 1800 && suggestions.length < 6)
+            suggestions.push({ query, label: label || query });
+          return "";
+        },
+      )
+      .replace(/\\?<(?:Image|img)\b([^<>]*)>/gi, (_, attrs) => {
+        const src = attr(attrs, "src");
+        if (!/^https:\/\/[^\s<>]+$/i.test(src)) return "";
+        const label = (attr(attrs, "caption") || attr(attrs, "alt")).replace(
+          /[\[\]\\\r\n]/g,
+          " ",
+        );
+        return "![" + label + "](<" + src + ">)";
+      })
       .replace(/!\[[^\]]*\]\(image_agent_tag_[^)]*\)/gi, "")
-      .replace(/\\?<(?:Image|FollowUp)\b[^<>]*$/gi, "")
+      .replace(
+        /\\?<\/?(?:Image|img|FollowUp|ElicitationsGroup|Elicitation)\b[^<>]*$/gi,
+        "",
+      )
+      .replace(
+        /\[([^\]\n]+)\]\\?\(\[(?:\*\*)?https?:\/\/[^\]\n]+\]\((https:\/\/[^\s()]+)\)\s*([^\]]*)\]/gi,
+        (_, title, url, desc) =>
+          badVideo(url)
+            ? title + " — व्हिडिओ लिंक अपूर्ण आहे."
+            : "[" + title + "](" + url + ")\n\n" + desc,
+      )
       .replace(/\*\*([^*\n]+?)\s+\*\*/g, "**$1**")
       .replace(/^\s*(?:svg)+\s*$/gm, ""),
   ).trim();
@@ -77,6 +113,7 @@ export function presentation(raw: string, sources: Evidence[] = []) {
   );
   return {
     markdown,
+    question,
     suggestions,
     unmatched: unmatched || cleaned.includes("〔?〕"),
   };
@@ -90,4 +127,20 @@ export function copyAnswer(raw: string, sources: Evidence[] = []) {
   ]
     .filter(Boolean)
     .join("\n\n");
+}
+
+export function badVideo(href: string) {
+  try {
+    const u = new URL(href);
+    const host = u.hostname.replace(/^(www|m)\./, "");
+    const id =
+      host === "youtu.be"
+        ? u.pathname.slice(1)
+        : host === "youtube.com" && u.pathname === "/watch"
+          ? u.searchParams.get("v") || ""
+          : null;
+    return id !== null && !/^[\w-]{11}$/.test(id);
+  } catch {
+    return false;
+  }
 }

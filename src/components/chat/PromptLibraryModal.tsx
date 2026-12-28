@@ -1,3 +1,4 @@
+import { approve } from "../../os/approval";
 import React, { useState } from 'react';
 import { X, Search, Plus, Trash2, Check } from 'lucide-react';
 import { db } from '../../database/db';
@@ -55,7 +56,7 @@ export const PromptLibraryModal: React.FC<PromptLibraryModalProps> = ({
 
   const handleDeleteTemplate = async (id: string, e: React.MouseEvent) => {
     e.stopPropagation(); // Avoid selecting the template
-    if (confirm('Are you sure you want to delete this template?')) {
+    if (await approve('Are you sure you want to delete this template?')) {
       await db.templates.delete(id);
     }
   };

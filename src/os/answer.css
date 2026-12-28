@@ -1,9 +1,9 @@
 .artha-response {
-  --mint: #81ebda;
-  --muted: #a3b4cb;
+  --mint: var(--ink);
+  --muted: var(--secondary);
   min-width: 0;
   max-width: 100%;
-  color: #dbe3f0;
+  color: var(--ink);
   overflow-wrap: anywhere;
 }
 .artha-response
@@ -74,14 +74,14 @@
 }
 .answer-log ol {
   margin: 10px 0;
-  border-left: 1px solid #52717d;
+  border-left: 1px solid var(--ink);
   padding-left: 14px;
   list-style: none;
   line-height: 1.8;
   font-size: 13px;
 }
 .answer-log .failed {
-  color: #ffad97;
+  color: var(--warning);
 }
 .artha-response button.answer-copy {
   margin-left: auto;
@@ -103,11 +103,11 @@
 .artha-response .answer-sources button,
 .artha-response button.answer-follow {
   cursor: pointer;
-  background: #162639a6;
-  border: 1px solid #93c7dd30;
+  background: var(--soft);
+  border: 1px solid var(--edge);
   padding: 5px 10px;
   border-radius: 16px;
-  color: #d3e4f4;
+  color: var(--ink);
 }
 .answer-sources button span:first-child {
   font-variant-numeric: tabular-nums;
@@ -121,19 +121,19 @@
 }
 .artha-response .answer-sources button:is(:hover, [aria-pressed="true"]),
 .artha-response button.answer-follow:hover {
-  border-color: #70ead0a8;
+  border-color: var(--edge);
   color: var(--mint);
 }
 .answer-excerpt {
   border-left: 2px solid var(--mint);
-  background: #17344355;
+  background: var(--soft);
   border-radius: 0 12px 12px 0;
   padding: 14px 18px;
   font-size: 14px;
   margin-bottom: 20px;
 }
 .answer-excerpt p {
-  color: #b7c9dd;
+  color: var(--secondary);
   margin: 6px 0;
 }
 .answer-excerpt a {
@@ -144,7 +144,7 @@
   font-size: 16px;
   line-height: 1.8;
   letter-spacing: normal;
-  color: #d5dfed;
+  color: var(--ink);
 }
 .artha-response .prose p {
   font-size: inherit;
@@ -154,11 +154,11 @@
   margin: 0 0 14px;
 }
 .artha-response .prose > p:first-child {
-  color: #edf4ff;
+  color: var(--ink);
   font-size: 1.04em;
 }
 .artha-response .prose :is(h1, h2, h3, h4) {
-  color: #edf5ff;
+  color: var(--ink);
   border: none;
   background: none;
   padding: 0;
@@ -182,7 +182,7 @@
   vertical-align: -0.06em;
 }
 .artha-response .prose hr {
-  background: #a8c5ed26;
+  background: var(--soft);
   margin: 1.5em 0;
 }
 .artha-response .prose hr + :is(h2, h3) {
@@ -207,11 +207,11 @@
 }
 .artha-response .prose strong {
   font-weight: 650;
-  color: #f1f6fc;
+  color: var(--ink);
 }
 .artha-response .prose a:not(.answer-ref) {
   display: inline;
-  color: #8ddaff;
+  color: var(--ink);
   border: 0;
   background: none;
   font-size: inherit;
@@ -234,37 +234,37 @@
   min-width: 19px;
   height: 19px;
   color: var(--mint);
-  background: #6de7d51c;
-  border: 1px solid #80ecd032;
+  background: var(--soft);
+  border: 1px solid var(--edge);
   margin: 0 2px;
   text-decoration: none;
   border-radius: 7px;
 }
 .artha-response .prose a.answer-ref:hover {
-  background: #22535a;
+  background: var(--soft);
 }
 .artha-response table.artha-table {
   font-size: 15px;
-  background: #0b1526;
+  background: var(--panel);
 }
 .artha-response .artha-table thead {
-  background: #142b3c;
+  background: var(--panel);
   text-transform: none;
-  border-bottom: 1px solid #79dcd437;
+  border-bottom: 1px solid var(--edge);
 }
 .artha-response .artha-table th {
-  color: #a8f2e6;
+  color: var(--ink);
   font-size: 14px;
 }
 .artha-response .artha-table tr:nth-child(even) {
-  background: #89bfff09;
+  background: var(--soft);
 }
 .artha-response .artha-table td {
-  color: #d8e3f4;
+  color: var(--ink);
 }
 .artha-response .answer-warning {
   font-size: 13px;
-  color: #ebc995;
+  color: var(--warning);
   margin: 12px 0;
 }
 .artha-response button.answer-follow {
@@ -296,8 +296,8 @@
   align-items: center;
   justify-content: flex-end;
   gap: 6px;
-  background: #0b1526;
-  color: #b4cbe0;
+  background: var(--panel);
+  color: var(--secondary);
   padding: 4px 8px;
 }
 .table-tools button,
@@ -311,7 +311,7 @@
   border-radius: 8px;
 }
 .table-tools button:hover {
-  background: #214055;
+  background: var(--soft);
   color: white;
 }
 .table-tools svg,
@@ -320,19 +320,19 @@
   width: 14px;
 }
 dialog.table-dialog {
-  background: #0b1526;
-  color: #dbe3f0;
+  background: var(--panel);
+  color: var(--ink);
   inset: 0;
   margin: auto;
   width: min(96vw, 1440px);
   max-width: 98vw;
   max-height: 94dvh;
   border-radius: 16px;
-  border: 1px solid #78dec944;
+  border: 1px solid var(--edge);
   padding: 0;
 }
 .table-dialog::backdrop {
-  background: #010715d9;
+  background: #08090b80;
   backdrop-filter: blur(6px);
 }
 .table-scroll {
@@ -343,11 +343,11 @@ dialog.table-dialog {
 .table-scroll th {
   position: sticky;
   top: 0;
-  background: #142b3c;
+  background: var(--panel);
   z-index: 1;
 }
 .table-dialog .table-scroll table.artha-table :is(th, td) {
   max-width: min(75vw, 34rem);
   min-width: 8rem;
-  border-bottom: 1px solid #95bbcc26;
+  border-bottom: 1px solid var(--edge);
 }

@@ -1,3 +1,4 @@
+import {badVideo} from "../../os/answer";
 import React from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -190,28 +191,19 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content, sou
 
     // Custom Image component with inline grid wrapper
     img({ src, alt }: any) {
-      return (
-        <div className="inline-block flex-shrink-0 w-[260px] sm:w-[320px] rounded-xl overflow-hidden border border-zinc-900 bg-zinc-900/20 shadow-md mr-2 my-2 select-none">
-          <img 
-            src={src} 
-            alt={alt || 'Image'} 
-            className="w-full h-[180px] sm:h-[220px] object-cover hover:scale-[1.02] transition-transform duration-300 cursor-pointer"
-            loading="lazy"
-            onClick={() => {
-              window.open(src, '_blank');
-            }}
-          />
-          {alt && alt !== 'Image' && alt !== 'Web Image' && (
-            <div className="px-3.5 py-2 border-t border-zinc-900 text-[10px] text-zinc-400 font-medium truncate bg-zinc-950">
-              {alt}
-            </div>
-          )}
-        </div>
-      );
+      if (!/^https:\/\//i.test(src || "")) return <span>{alt}</span>;
+      return <span className="response-image">
+        <img src={src} alt={alt || "Image"} referrerPolicy="no-referrer" loading="lazy"
+          onError={e=>{e.currentTarget.hidden=true; e.currentTarget.nextElementSibling?.removeAttribute("hidden")}}
+          onClick={()=>window.open(src,"_blank","noopener,noreferrer")}/>
+        <span hidden>Image unavailable</span>
+        {alt && <small>{alt}</small>}
+      </span>;
     },
 
     // Links
     a({ href, children, node: _node, ...props }: any) {
+      if(badVideo(href))return <span>{children} · Incomplete video link</span>;
       const id = /^#artha-source-(\d+)$/.exec(href || "")?.[1];
       if(id && sourceLinks){
         const url=sourceLinks[Number(id)-1];

@@ -88,3 +88,20 @@ test("search failures provide feedback to the next model step", async () => {
 test("extract the destination from a Markdown link in tool arguments",()=>{
   assert.equal(normalizeLink("[Article](https://example.org/article)"),"https://example.org/article");
 });
+
+test("a slow browser search yields to readable fallback results", async t => {
+  let aborted = false;
+  t.mock.method(globalThis, "fetch", (_, {signal}) => new Promise((_, reject) => {
+    signal.addEventListener("abort", () => {
+      aborted = true;
+      reject(signal.reason);
+    }, {once:true});
+  }));
+  const result = await research({query:"release"}, async url => {
+    if (url === page.url) return page;
+    if (url.includes("wikipedia")) return {body:'{"query":{"search":[]}}'};
+    return {body:'<a class="result__a" href="'+page.url+'">Release</a>'};
+  }, "mock");
+  assert.equal(result.sources[0]?.url,page.url);
+  assert.ok(aborted);
+});

@@ -6,6 +6,7 @@ import sys
 import tempfile
 
 from fastapi import HTTPException
+from sqlalchemy import select
 
 from . import sandbox
 from .storage import DB, Entry, load, path_key
@@ -16,8 +17,15 @@ def execute(owner, command, files, approved=False):
         raise HTTPException(400, "Select up to eight files")
     text = {}
     with DB() as db:
-        for f in files:
-            entry = db.get(Entry, (owner, path_key(f)))
+        paths = [path_key(f) for f in files]
+        rows = db.scalars(
+            select(Entry).where(
+                Entry.owner == owner, Entry.path.in_(paths), Entry.size <= 512000
+            )
+        )
+        selected = {row.path: row for row in rows}
+        for f in paths:
+            entry = selected.get(f)
             if not entry or entry.kind != "file" or entry.size > 512000:
                 raise HTTPException(400, "Select small text files")
             text[f] = load(entry)

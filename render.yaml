@@ -12,8 +12,6 @@ services:
         fromDatabase:
           name: artha-postgres
           property: connectionString
-      - key: ARTHA_INVITE
-        generateValue: true
       - key: ARTHA_API_KEY
         sync: false
       - key: GROQ_API_KEY

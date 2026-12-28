@@ -1,6 +1,5 @@
 import asyncio
 import hashlib
-import hmac
 import logging
 import os
 import re
@@ -18,7 +17,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.exc import IntegrityError
 
-from . import tasks, terminal
+from . import github, tasks, terminal
 from .bridge import AdapterResponse, packet
 from .storage import (
     DB,
@@ -39,7 +38,6 @@ from .storage import (
 BASE = Path(__file__).resolve().parents[1]
 SECURE = bool(os.getenv("RENDER") or os.getenv("HTTPS_ONLY"))
 REDIS = os.getenv("REDIS_URL")
-invite = os.getenv("ARTHA_INVITE", "")
 passwords = PasswordHasher(memory_cost=19456, time_cost=2, parallelism=1)
 limits = {}
 
@@ -135,7 +133,6 @@ def health():
 class Credentials(BaseModel):
     name: str = Field(pattern=r"^[a-zA-Z0-9_-]{3,40}$")
     password: str = Field(min_length=12, max_length=200)
-    invite: str = Field(default="", max_length=256)
 
 
 @app.post("/api/session/{action}")
@@ -147,10 +144,6 @@ def session(action: str, request: Request, data: Credentials):
         with DB.begin() as db:
             u = db.scalar(select(User).where(User.name == name))
             if action == "register":
-                if not invite or not hmac.compare_digest(
-                    invite.encode(), data.invite.encode()
-                ):
-                    raise HTTPException(403, "Invalid invite")
                 if u:
                     raise HTTPException(409, "Name in use")
                 u = User(name=name, password=passwords.hash(data.password))
@@ -233,6 +226,14 @@ async def files(op: str, path: str, request: Request, user=current_owner):
     return await asyncio.to_thread(
         mutate, user, key, op, await request.body(), request.headers.get("if-match")
     )
+
+
+@app.post("/api/github")
+def github_import(repo: str, user=current_owner):
+    throttle(("github", user), 4)
+    if os.getenv("R2_BUCKET"):
+        raise HTTPException(501, "Use object storage file API")
+    return github.snapshot(user, repo)
 
 
 class Command(BaseModel):

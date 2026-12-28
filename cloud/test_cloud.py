@@ -7,7 +7,6 @@ os.environ["ARTHA_PRIVATE_SCHEMA"] = os.getenv("ARTHA_TEST_PRIVATE", "0")
 os.environ["DATABASE_URL"] = os.getenv(
     "ARTHA_TEST_DB", "sqlite:///" + tempfile.mkdtemp() + "/test.db"
 )
-os.environ["ARTHA_INVITE"] = "testing-only"
 os.environ["DISABLE_RUNNER"] = "1"
 for key in (
     "REDIS_URL",
@@ -30,7 +29,6 @@ def register():
     credentials = {
         "name": uuid.uuid4().hex,
         "password": "local-test-1234",
-        "invite": "testing-only",
     }
     r = c.post("/api/session/register", json=credentials)
     assert r.status_code == 200, r.text
@@ -53,6 +51,10 @@ def test_login():
     )
     assert c.post("/api/logout", json={}).status_code == 204
     assert c.get("/api/jobs").status_code == 401
+    assert "invite" not in c.get("/home").text.lower()
+    assert c.post("/api/session/register", json=credentials).status_code == 409
+    wrong = {**credentials, "password":"wrong-password-1234"}
+    assert c.post("/api/session/login", json=wrong).status_code == 403
     assert c.post("/api/session/login", json=credentials).status_code == 200
     assert c.get("/api/jobs", headers={"X-Artha-User": "old-tab"}).status_code == 409
     assert c.get("/api/ai/chat").json()["gateway"] == []
@@ -286,3 +288,33 @@ def test_private_schema():
             == 5
         )
         assert db.scalar(text("SELECT to_regclass('public.users') IS NULL"))
+
+
+def test_github_import(monkeypatch):
+    import io
+    import zipfile
+    from . import github
+
+    c, _ = register()
+    other, _ = register()
+
+    def fake_download(repo):
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as z:
+            z.writestr("project-HEAD/src/app.js", "test")
+            z.writestr("project-HEAD/README.md", "intro")
+            if repo == "test/bad":
+                z.writestr("project-HEAD/../escape", "unsafe")
+        return buf
+
+    assert c.post("/api/github?repo=../bad").status_code == 400
+    monkeypatch.setattr(github, "download", fake_download)
+    assert c.post("/api/github?repo=test/bad").status_code == 400
+    result = c.post("/api/github?repo=test/project").json()
+    assert result["sourceOnly"] and result["files"] == 2
+    url = "/api/files/read?path=" + result["installed"] + "/src/app.js"
+    assert c.get(url).content == b"test"
+    assert other.get(url).status_code == 404
+    monkeypatch.setenv("WORKSPACE_BYTES", "1")
+    assert c.post("/api/github?repo=test/project").status_code == 413
+    assert len(c.get("/api/files/list?path=GitHub").json()) == 1

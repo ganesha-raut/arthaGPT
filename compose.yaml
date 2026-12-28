@@ -6,7 +6,6 @@ x-artha: &artha
     REDIS_URL: redis://redis:6379/0
     ARTHA_API_KEY: ${ARTHA_API_KEY:?set the model provider key}
     GROQ_API_KEY: ${GROQ_API_KEY:-}
-    ARTHA_INVITE: ${ARTHA_INVITE:?set an invite}
     HTTPS_ONLY: '1'
     R2_ENDPOINT: ${R2_ENDPOINT:-}
     R2_BUCKET: ${R2_BUCKET:-}

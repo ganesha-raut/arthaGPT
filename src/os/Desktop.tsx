@@ -1,8 +1,11 @@
+import { approve, notifyUser } from "./approval";
 import { account } from "../cloud";
 import { CloudJobs } from "./CloudJobs";
 import { useState, useEffect, useRef } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import {
+  Sun,
+  Moon,
   Cloud,
   Grid3X3,
   ArrowUp,
@@ -37,6 +40,15 @@ export function Desktop({
   settings: () => void;
   expand: () => void;
 }) {
+  const [light, setLight] = useState(
+    document.documentElement.dataset.theme === "light",
+  );
+  function switchTheme() {
+    const theme = light ? "dark" : "light";
+    document.documentElement.dataset.theme = theme;
+    setLight(!light);
+    localStorage.setItem("artha-theme", theme);
+  }
   const {
     activeChatId,
     setActiveChatId,
@@ -177,7 +189,8 @@ export function Desktop({
   useEffect(() => {
     const timer = setInterval(() => tick(new Date()), 10000);
     const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setTab("");
+      if (e.key === "Escape" && !document.querySelector("dialog[open]"))
+        setTab("");
       if ((e.ctrlKey || e.metaKey) && e.key === "k") {
         e.preventDefault();
         setTab("");
@@ -190,8 +203,9 @@ export function Desktop({
       window.removeEventListener("keydown", key);
     };
   }, []);
-  function ask(s: string) {
-    if (text && text !== s && !confirm("Replace your unsent draft?")) return;
+  async function ask(s: string) {
+    if (text && text !== s && !(await approve("Replace your unsent draft?")))
+      return;
     type(s);
     setTab("");
     input.current?.focus();
@@ -218,7 +232,7 @@ export function Desktop({
       setTab("");
       await send(prompt, id);
     } catch (e) {
-      alert((e as Error).message);
+      notifyUser((e as Error).message);
     } finally {
       lock.current = false;
     }
@@ -249,6 +263,13 @@ export function Desktop({
               minute: "2-digit",
             })}
           </span>
+          <button
+            className="toggle-theme"
+            title={light ? "Dark theme" : "Light theme"}
+            onClick={switchTheme}
+          >
+            {light ? <Moon /> : <Sun />}
+          </button>
           <button
             className="motion-control"
             title={paused ? "Play motion" : "Pause motion"}

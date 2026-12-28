@@ -1,3 +1,4 @@
+import { approve } from "../../os/approval";
 import React, { useState, useRef, useEffect } from 'react';
 import { 
   MessageSquare, Plus, Search, Pin, PinOff, Trash2, 
@@ -112,7 +113,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const handleDeleteChat = async (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    if (confirm('Delete this conversation and its messages?')) {
+    if (await approve('Delete this conversation and its messages?')) {
       await db.chats.delete(id);
       // Delete associated messages too
       const msgIds = await db.messages.where('chatId').equals(id).primaryKeys();

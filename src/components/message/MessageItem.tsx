@@ -1,3 +1,4 @@
+import { approve } from "../../os/approval";
 import React, { useState } from 'react';
 import { 
   Check, Copy, ThumbsUp, ThumbsDown,
@@ -192,9 +193,9 @@ export const MessageItem: React.FC<MessageItemProps> = ({
             ) : isUser ? (
               <p className="whitespace-pre-wrap select-text">{message.content}</p>
             ) : (
-              <Answer compact content={message.content} sources={message.metadata?.sources} trace={message.metadata?.trace} streaming={message.status==="streaming"} ask={query=>{
+              <Answer compact content={message.content} sources={message.metadata?.sources} trace={message.metadata?.trace} streaming={message.status==="streaming"} ask={async query=>{
                 const store=useChatStore.getState();
-                if(!store.currentInput||confirm("Replace your unsent draft?"))store.setCurrentInput(query);
+                if(!store.currentInput||await approve("Replace your unsent draft?"))store.setCurrentInput(query);
               }}/>
             )}
 

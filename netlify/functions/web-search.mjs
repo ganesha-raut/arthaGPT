@@ -264,8 +264,7 @@ export function browserPages(calls, query) {
   return sources;
 }
 
-async function browserSearch(query, key) {
-  const signal = AbortSignal.timeout(14500);
+async function browserSearch(query, key, signal) {
   for (const model of ["openai/gpt-oss-20b", "openai/gpt-oss-120b"]) {
     const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
       method: "POST", signal,
@@ -291,7 +290,7 @@ async function browserSearch(query, key) {
   }
 }
 
-export async function research(input, fetchPage = download, key) {
+export async function research(input, fetchPage = download, key, parentSignal) {
   const query = String(input.query || "")
     .trim()
     .slice(0, 280);
@@ -312,15 +311,36 @@ export async function research(input, fetchPage = download, key) {
     return { sources: [], failures, checkedAt: new Date().toISOString() };
   if (!urls.length && !query) throw Error("Missing question");
   if (!urls.length && key) {
+    // Hedge slow browser searches. Empty results never win the race.
+    const stop = new AbortController();
+    const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(14500)]);
+    const primary = browserSearch(query, key, signal).then(sources => {
+      if (!sources.length) throw Error("Empty browser results");
+      return { sources, failures: [], checkedAt: new Date().toISOString() };
+    });
+    let fallback;
+    let timer;
+    const secondary = new Promise((resolve, reject) => {
+      const start = () => {
+        if (fallback) return;
+        fallback = research(input, fetchPage, undefined, signal);
+        fallback.then(result => result.sources.length ? resolve(result) : reject(Error("Empty results")), reject);
+      };
+      timer = setTimeout(start, 900);
+      primary.catch(start);
+    });
     try {
-      const pages = await browserSearch(query, key);
-      if (pages.length) return { sources: pages, failures, checkedAt: new Date().toISOString() };
-      failures.push({ host: "api.groq.com", reason: "No readable browser results" });
+      return await Promise.any([primary, secondary]);
     } catch (error) {
-      failures.push({ host: "api.groq.com", reason: /^Search HTTP \d+$/.test(error.message) ? error.message : "Search unavailable or timed out" });
+      const result = await fallback;
+      result.failures.push({host:"api.groq.com",reason:"No readable browser results"});
+      return result;
+    } finally {
+      clearTimeout(timer);
+      stop.abort();
     }
   }
-  const timeout = AbortSignal.timeout(13500);
+  const timeout = parentSignal || AbortSignal.timeout(13500);
   const load = async (url, ms) =>
     fetchPage(url, AbortSignal.any([timeout, AbortSignal.timeout(ms)]));
   async function search() {

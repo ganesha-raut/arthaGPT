@@ -1,3 +1,4 @@
+import { approve } from "./approval";
 import { cloudFetch, cloudRoot } from "../cloud";
 import { selectRoot } from "./agent";
 import { useEffect, useState } from "react";
@@ -138,7 +139,8 @@ export function Workspace({
   }
   const path = (s: string) => (cwd ? cwd + "/" + s : s);
   const up = cwd.split("/").slice(0, -1).join("/");
-  const discard = () => draft === original || confirm("Discard unsaved edits?");
+  const discard = async () =>
+    draft === original || (await approve("Discard unsaved edits?"));
   async function run(job: () => Promise<void>) {
     if (busy) return;
     wait(true);
@@ -206,7 +208,7 @@ export function Workspace({
           aria-pressed={root === cloudRoot}
           onClick={() =>
             run(async () => {
-              if (discard()) await browse("", cloudRoot);
+              if (await discard()) await browse("", cloudRoot);
             })
           }
         >
@@ -217,7 +219,8 @@ export function Workspace({
         <button
           onClick={() =>
             run(async () => {
-              if (discard()) await browse("", (window as any).astraFolder);
+              if (await discard())
+                await browse("", (window as any).astraFolder);
             })
           }
         >
@@ -232,7 +235,7 @@ export function Workspace({
         disabled={busy}
         onClick={() =>
           run(async () => {
-            if (!discard()) return;
+            if (!(await discard())) return;
             if (picker)
               await browse(
                 "",
@@ -249,7 +252,7 @@ export function Workspace({
       <button
         onClick={() =>
           run(async () => {
-            if (discard()) await browse("", await localRoot());
+            if (await discard()) await browse("", await localRoot());
           })
         }
       >
@@ -399,7 +402,7 @@ export function Workspace({
                           const f = e.target.files?.[0];
                           e.target.value = "";
                           run(async () => {
-                            if (f && discard()) {
+                            if (f && (await discard())) {
                               await browse(
                                 await importZip(root!, f, path("repo")),
                               );
@@ -539,7 +542,7 @@ export function Workspace({
                           onClick={() =>
                             run(async () => {
                               if (
-                                confirm(
+                                await approve(
                                   "Permanently delete " + path(i.name) + "?",
                                 )
                               ) {
@@ -563,8 +566,8 @@ export function Workspace({
             <>
               <div className="row">
                 <button
-                  onClick={() => {
-                    if (discard()) run(() => browse(cwd));
+                  onClick={async () => {
+                    if (await discard()) run(() => browse(cwd));
                   }}
                 >
                   ← Files

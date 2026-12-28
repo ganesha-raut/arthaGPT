@@ -1,3 +1,4 @@
+import { approve } from "../../os/approval";
 import React, { useState, useEffect } from 'react';
 import { 
   X, MonitorPlay, Code2, History, GitPullRequest, 
@@ -95,7 +96,7 @@ export const Canvas: React.FC = () => {
 
   const handleRestoreVersion = async (version: number) => {
     const versionEntry = artifact.history.find((h) => h.version === version);
-    if (versionEntry && confirm(`Restore conversation workspace to version ${version}?`)) {
+    if (versionEntry && await approve(`Restore conversation workspace to version ${version}?`)) {
       await db.artifacts.update(artifact.id, {
         currentContent: versionEntry.content,
         currentVersion: version,

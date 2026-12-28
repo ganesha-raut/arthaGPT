@@ -42,7 +42,10 @@ export function Answer({
 }) {
   const [active, select] = useState<number | null>(null);
   const [copied, copy] = useState("");
-  const { markdown, suggestions, unmatched } = presentation(content, sources);
+  const { markdown, suggestions, question, unmatched } = presentation(
+    content,
+    sources,
+  );
   const marathi = /[\u0900-\u097F]/.test(markdown);
   const [expanded, setExpanded] = useState(false);
   const more = sources.length > 3;
@@ -140,6 +143,9 @@ export function Answer({
             ? "काही संदर्भ वाचलेल्या पानांशी जुळले नाहीत. त्या दाव्यांची पडताळणी बाकी आहे."
             : "Some references did not match the pages read. Those claims remain unverified."}
         </div>
+      )}
+      {!streaming && ask && suggestions.length > 0 && question && (
+        <h4 className="answer-question">{question}</h4>
       )}
       {!streaming &&
         ask &&

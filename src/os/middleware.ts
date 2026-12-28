@@ -54,15 +54,19 @@ export function toolMiddleware() {
               ? "Exit " + value.exitCode
               : "Verification failed"),
         )
-      : value?.verified === true
-        ? "Verified on disk" + (value.line ? " · line " + value.line : "")
-        : Array.isArray(value?.hits)
-          ? value.hits.length + " matches"
-          : Array.isArray(output)
-            ? output.length + " results"
-            : value?.exitCode === 0
-              ? "Exit 0"
-              : "";
+      : call.name === "github" && value?.installed
+        ? "Source imported · " +
+          (value.files ? value.files + " files · " : "") +
+          value.installed
+        : value?.verified === true
+          ? "Verified on disk" + (value.line ? " · line " + value.line : "")
+          : Array.isArray(value?.hits)
+            ? value.hits.length + " matches"
+            : Array.isArray(output)
+              ? output.length + " results"
+              : value?.exitCode === 0
+                ? "Exit 0"
+                : "";
     return { ok, summary };
   }
   return { before, after };

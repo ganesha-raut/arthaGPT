@@ -1,3 +1,4 @@
+import { approve, notifyUser } from "../../os/approval";
 import React, { useEffect, useRef, useState } from 'react';
 import { 
   Trash2, Menu,
@@ -96,7 +97,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
 
   const handleClearConversation = async () => {
     if (!activeChatId) return;
-    if (confirm('Clear all messages in this conversation?')) {
+    if (await approve('Clear all messages in this conversation?')) {
       const msgIds = await db.messages.where('chatId').equals(activeChatId).primaryKeys();
       await db.messages.bulkDelete(msgIds);
     }
@@ -235,7 +236,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
           setIsPdfExporting(false);
         } catch (err) {
           console.error('jsPDF generation failed:', err);
-          alert('Export failed. Let us try rendering via print instead.');
+          notifyUser('Export failed. Let us try rendering via print instead.');
           setIsPdfExporting(false);
         }
       }, 150);
@@ -249,7 +250,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
         runJsPdfExport();
       };
       script.onerror = () => {
-        alert('Failed to load PDF library. Please check your internet connection.');
+        notifyUser('Failed to load PDF library. Please check your internet connection.');
         setIsPdfExporting(false);
       };
       document.body.appendChild(script);

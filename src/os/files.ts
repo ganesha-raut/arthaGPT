@@ -90,7 +90,7 @@ export async function write(
   await stream.close();
 }
 export async function importZip(root: Root, blob: Blob, name: string) {
-  if (blob.size > 16000000) throw Error("ZIP limit is 16 MB");
+  if (blob.size > 24000000) throw Error("ZIP limit is 24 MB");
   let count = 0,
     size = 0;
   const entries = unzipSync(new Uint8Array(await blob.arrayBuffer()), {

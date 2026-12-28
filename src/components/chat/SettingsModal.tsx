@@ -1,3 +1,4 @@
+import { approve, notifyUser } from "../../os/approval";
 import {memoryRequest} from "../../cloudMemory";
 import lastCatalog from './gateway-snapshot.json';
 import React, { useState, useEffect } from 'react';
@@ -64,7 +65,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
   };
 
   const handleClearDatabase = async () => {
-    if (confirm('Are you absolutely sure you want to clear all data? This deletes all chats, messages, memory, and custom settings permanently.')) {
+    if (await approve('Are you absolutely sure you want to clear all data? This deletes all chats, messages, memory, and custom settings permanently.')) {
       await memoryRequest("/delete",{all:true});
       await db.chats.clear();
       await db.messages.clear();
@@ -253,10 +254,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                       <button className="py-1" onClick={async () => {
                         const value = prompt('Edit memory', m.value);
                         if (value !== null && !await saveFact({...m,value,createdAt:Date.now()}))
-                          alert('Use a short, non-sensitive value (1–240 characters).');
+                          notifyUser('Use a short, non-sensitive value (1–240 characters).');
                       }}>Edit</button>
-                      <button className="text-red-300 py-1 flex items-center gap-1" onClick={() => {
-                        if (confirm('Delete this saved memory?')) handleDeleteMemory(m.id);
+                      <button className="text-red-300 py-1 flex items-center gap-1" onClick={async () => {
+                        if (await approve('Delete this saved memory?')) handleDeleteMemory(m.id);
                       }}><Trash2 size={14}/>Delete</button>
                     </div>
                   </div>

@@ -1,3 +1,4 @@
+import { notifyUser } from "../../os/approval";
 import {aiFetch} from "../../cloud";
 import React, { useRef, useEffect, useState } from 'react';
 import { Mic, Send, Square, FileText, X, Sparkles, Hash, Wand2, Loader2, Globe } from 'lucide-react';
@@ -121,7 +122,7 @@ export const PromptInput: React.FC<PromptInputProps> = ({
   const handleSpeech = () => {
     const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     if (!SpeechRecognition) {
-      alert('Speech Recognition is not supported in your browser. Try Chrome.');
+      notifyUser('Speech Recognition is not supported in your browser. Try Chrome.');
       return;
     }
     if (isRecording) { setIsRecording(false); return; }
