@@ -2,6 +2,8 @@ import os
 import tempfile
 import uuid
 
+os.environ.pop("SUPABASE_DB_URL", None)
+os.environ["ARTHA_PRIVATE_SCHEMA"] = os.getenv("ARTHA_TEST_PRIVATE", "0")
 os.environ["DATABASE_URL"] = os.getenv(
     "ARTHA_TEST_DB", "sqlite:///" + tempfile.mkdtemp() + "/test.db"
 )
@@ -264,3 +266,23 @@ def test_run_permissions(monkeypatch):
         "entry": path,
         "files": {path: "print(42)"},
     }
+
+
+def test_private_schema():
+    if os.environ["ARTHA_PRIVATE_SCHEMA"] != "1":
+        pytest.skip("Private PostgreSQL test only")
+    from sqlalchemy import text
+    from .storage import init
+
+    init()
+    with DB() as db:
+        assert db.scalar(text("SELECT current_schema()")) == "artha_private"
+        assert (
+            db.scalar(
+                text(
+                    "SELECT count(*) FROM information_schema.tables WHERE table_schema='artha_private' AND table_name IN ('users','jobs','memories','entries','sessions')"
+                )
+            )
+            == 5
+        )
+        assert db.scalar(text("SELECT to_regclass('public.users') IS NULL"))

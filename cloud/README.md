@@ -61,3 +61,13 @@ export ARTHA_RUNNER="$HOME/.artha-runner/run.sock"
 - Cloud tasks → Python or Node.js → **Build & run** authorizes generating and executing a self-contained script with one possible repair. A failed script's diagnostics can go back to the model. Review output and source before saving. An exit code of zero only indicates successful process termination.
 - Each run uses a fresh container with networking disabled, a read-only root, a temporary 16 MB working directory, 128 MB of memory, 32 processes and half a CPU. The script timeout is eight seconds. Output is limited to 16,000 bytes per stream. Files created inside the container disappear on exit. No runner means no script execution.
 - Run `python -m pytest -q cloud` with ARTHA_RUNNER set to include real isolation and output checks. Without it the Docker test is skipped.
+
+## Supabase PostgreSQL
+
+Set server-only `SUPABASE_DB_URL` to the project's **Session pooler** PostgreSQL URI (port 5432). Use a URL-encoded database password. The HTTPS project URL, API keys and JWKS endpoint cannot authenticate a PostgreSQL connection. Do not use the transaction pooler because the app uses session settings.
+
+Enable vector in the extensions schema and give the app role ownership of an empty private schema named artha_private with usage on extensions. A provisioning role with sufficient privileges can create both during startup. Keep artha_private out of the Data API exposed schemas. Use the same URI on any separate worker. The app retains its own invite login and requires TLS to Supabase.
+
+This setting takes precedence over DATABASE_URL. Switching does not copy existing rows. Before switching an active service, stop writes, back up and migrate users, sessions, entries, jobs and memories and verify row counts. Keep the original database until verified. Removing the override returns to the old database while it exists.
+
+Run tests against a fresh disposable PostgreSQL database with vector in extensions using ARTHA_TEST_PRIVATE=1 and ARTHA_TEST_DB. Tests ignore SUPABASE_DB_URL.

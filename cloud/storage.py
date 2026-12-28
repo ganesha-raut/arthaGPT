@@ -11,16 +11,22 @@ from sqlalchemy import (
     Column,
     Integer,
     LargeBinary,
+    MetaData,
     String,
     Text,
     create_engine,
+    event,
     func,
     select,
     text,
 )
 from sqlalchemy.orm import declarative_base, defer, sessionmaker
 
-url = os.getenv("DATABASE_URL", "sqlite:///./artha.db")
+supabase_url = os.getenv("SUPABASE_DB_URL", "").strip()
+url = supabase_url or os.getenv("DATABASE_URL", "sqlite:///./artha.db")
+if supabase_url and not re.match(r"^postgres(?:ql(?:\+psycopg)?)?://", url):
+    raise RuntimeError("SUPABASE_DB_URL must be a PostgreSQL connection URI")
+private = bool(supabase_url) or os.getenv("ARTHA_PRIVATE_SCHEMA") == "1"
 if os.getenv("RENDER") and not url.startswith(
     ("postgres:", "postgresql:", "postgresql+psycopg:")
 ):
@@ -29,10 +35,27 @@ url = re.sub("^postgres(ql)?://", "postgresql+psycopg://", url)
 engine = create_engine(
     url,
     pool_pre_ping=True,
+    connect_args={
+        "sslmode": "require",
+        "connect_timeout": 12,
+        "prepare_threshold": None,
+    }
+    if supabase_url
+    else {},
     **({"pool_size": 3, "max_overflow": 2} if url.startswith("postgres") else {}),
 )
 DB = sessionmaker(engine, expire_on_commit=False)
-Base = declarative_base()
+Base = declarative_base(metadata=MetaData(schema="artha_private" if private else None))
+if private:
+    if engine.dialect.name != "postgresql":
+        raise RuntimeError("Private schema requires PostgreSQL")
+
+    @event.listens_for(engine, "connect")
+    def configure_path(dbapi, _):
+        # Use Supabase's session pooler (5432). Never fall back to public tables.
+        with dbapi.cursor() as cursor:
+            cursor.execute("SET search_path TO artha_private, extensions")
+        dbapi.commit()
 
 
 def uid():
@@ -113,6 +136,23 @@ class Recall(Base):
 
 
 def init():
+    if private:
+        with engine.begin() as conn:
+            if not conn.scalar(
+                text("SELECT to_regnamespace('artha_private') IS NOT NULL")
+            ):
+                conn.execute(text("CREATE SCHEMA artha_private"))
+            if not conn.scalar(text("SELECT to_regtype('vector') IS NOT NULL")):
+                conn.execute(
+                    text("CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA extensions")
+                )
+            Base.metadata.create_all(conn)
+            conn.execute(
+                text(
+                    "ALTER TABLE artha_private.memories ADD COLUMN IF NOT EXISTS terms vector(256)"
+                )
+            )
+        return
     Base.metadata.create_all(engine)
     if engine.dialect.name == "postgresql":
         with engine.begin() as conn:
