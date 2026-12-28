@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
 import { 
   Check, Copy, ThumbsUp, ThumbsDown,
-  Trash2, Edit3, Eye, EyeOff, Clock, Star, RefreshCw, Globe
+  Trash2, Edit3, Eye, EyeOff, Clock, Star, RefreshCw
 } from 'lucide-react';
 import { Message, Attachment } from '../../types';
-import { MarkdownRenderer } from '../markdown/MarkdownRenderer';
+import { Answer } from '../../os/Answer';
+import { copyAnswer } from '../../os/answer';
 import { AgentProgress } from '../chat/AgentProgress';
 import { useChatStore, PERSONAS } from '../../store/chatStore';
 import { db } from '../../database/db';
@@ -50,7 +51,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({
 
   const handleCopy = async () => {
     try {
-      await navigator.clipboard.writeText(message.content);
+      await navigator.clipboard.writeText(isUser?message.content:copyAnswer(message.content,message.metadata?.sources));
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch (err) {
@@ -191,35 +192,10 @@ export const MessageItem: React.FC<MessageItemProps> = ({
             ) : isUser ? (
               <p className="whitespace-pre-wrap select-text">{message.content}</p>
             ) : (
-              <div className="space-y-3.5">
-                {/* Search Sources Section */}
-                {message.metadata?.sources && message.metadata.sources.length > 0 && (
-                  <div data-html2canvas-ignore="true" className="mb-3.5 select-none animate-fade-in bg-zinc-900/10 border border-zinc-900/40 rounded-xl p-2.5">
-                    <div className="flex items-center gap-1.5 text-[10px] font-bold text-zinc-550 uppercase tracking-wider mb-2">
-                      <Globe className="w-3.5 h-3.5 text-zinc-500" />
-                      <span>Search Sources ({message.metadata.sources.length})</span>
-                    </div>
-                    <div className="flex gap-2 overflow-x-auto whitespace-nowrap scrollbar-none pb-1 scroll-smooth">
-                      {message.metadata.sources.map((src: any, i: number) => {
-                        const domain = src.url ? new URL(src.url).hostname.replace('www.', '') : 'link';
-                        return (
-                          <a
-                            key={i}
-                            href={src.url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex flex-col min-w-[120px] max-w-[150px] bg-zinc-950 hover:bg-zinc-900 border border-zinc-900 hover:border-zinc-800 rounded-lg p-2 transition-all flex-shrink-0 cursor-pointer"
-                          >
-                            <span className="text-[10px] text-zinc-250 truncate font-semibold leading-snug">{src.title}</span>
-                            <span className="text-[9px] text-zinc-550 truncate mt-1">{domain}</span>
-                          </a>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-                <MarkdownRenderer content={message.content} />
-              </div>
+              <Answer compact content={message.content} sources={message.metadata?.sources} trace={message.metadata?.trace} streaming={message.status==="streaming"} ask={query=>{
+                const store=useChatStore.getState();
+                if(!store.currentInput||confirm("Replace your unsent draft?"))store.setCurrentInput(query);
+              }}/>
             )}
 
             {/* Rendering attachments */}

@@ -23,7 +23,7 @@ import {
 } from "lucide-react";
 import { db } from "../database/db";
 import { useChatStore } from "../store/chatStore";
-import { MarkdownRenderer } from "../components/markdown/MarkdownRenderer";
+import { Answer } from "./Answer";
 import { Core } from "./Core";
 import { Workspace } from "./Workspace";
 import "./desktop.css";
@@ -142,7 +142,8 @@ export function Desktop({
   const [time, tick] = useState(new Date());
   const input = useRef<HTMLTextAreaElement>(null),
     bottom = useRef<HTMLDivElement>(null),
-    lock = useRef(false);
+    lock = useRef(false),
+    follow = useRef(true);
   const recent =
     useLiveQuery(() =>
       db.chats.orderBy("updatedAt").reverse().limit(50).toArray(),
@@ -161,8 +162,18 @@ export function Desktop({
       [activeChatId, chat],
     ) || [];
   useEffect(() => {
-    bottom.current?.parentElement?.scrollTo(0, 1e8);
-  }, [messages[0]?.content, chat]);
+    follow.current = true;
+  }, [messages[0]?.id, chat]);
+  useEffect(() => {
+    const view = bottom.current?.parentElement;
+    const last = bottom.current?.previousElementSibling;
+    if (!view || !last || !follow.current) return;
+    const start =
+      last.getBoundingClientRect().top -
+      view.getBoundingClientRect().top +
+      view.scrollTop;
+    view.scrollTop = Math.min(start - 8, view.scrollHeight - view.clientHeight);
+  }, [messages[0]?.id, messages[0]?.content, messages[0]?.status, chat]);
   useEffect(() => {
     const timer = setInterval(() => tick(new Date()), 10000);
     const key = (e: KeyboardEvent) => {
@@ -294,7 +305,14 @@ export function Desktop({
               Full chat
             </button>
           </div>
-          <div className="thread">
+          <div
+            className="thread"
+            onScroll={(e) => {
+              const view = e.currentTarget;
+              follow.current =
+                view.scrollHeight - view.scrollTop - view.clientHeight < 36;
+            }}
+          >
             {messages
               .slice()
               .reverse()
@@ -303,58 +321,16 @@ export function Desktop({
                   {m.role === "user" ? (
                     m.content
                   ) : (
-                    <>
-                      <b>
-                        <Orbit /> ARTHA
-                      </b>
-                      {m.status === "streaming" ? (
-                        <span className="thinking">
-                          {m.content || "Thinking…"}
-                        </span>
-                      ) : (
-                        <>
-                          {m.metadata?.trace?.length > 0 && (
-                            <details>
-                              <summary>
-                                Activity · {m.metadata?.trace.length} steps
-                              </summary>
-                              <pre>{m.metadata?.trace.join("\n")}</pre>
-                            </details>
-                          )}
-                          <MarkdownRenderer content={m.content} />
-                          {m.metadata?.sources?.length > 0 && (
-                            <section className="evidence">
-                              {m.metadata?.sources.map(
-                                (
-                                  source: {
-                                    url: string;
-                                    title: string;
-                                    quote?: string;
-                                  },
-                                  index: number,
-                                ) => (
-                                  <details key={index}>
-                                    <summary>
-                                      [{index + 1}] {source.title}
-                                    </summary>
-                                    {source.quote && (
-                                      <blockquote>{source.quote}</blockquote>
-                                    )}
-                                    <a
-                                      href={source.url}
-                                      rel="noopener noreferrer"
-                                      target="_blank"
-                                    >
-                                      {source.url} ↗
-                                    </a>
-                                  </details>
-                                ),
-                              )}
-                            </section>
-                          )}
-                        </>
-                      )}
-                    </>
+                    <Answer
+                      content={
+                        m.content ||
+                        (m.status === "streaming" ? "Thinking…" : "")
+                      }
+                      sources={m.metadata?.sources}
+                      trace={m.metadata?.trace}
+                      streaming={m.status === "streaming"}
+                      ask={ask}
+                    />
                   )}
                 </div>
               ))}

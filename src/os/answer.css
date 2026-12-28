@@ -1,0 +1,353 @@
+.artha-response {
+  --mint: #81ebda;
+  --muted: #a3b4cb;
+  min-width: 0;
+  max-width: 100%;
+  color: #dbe3f0;
+  overflow-wrap: anywhere;
+}
+.artha-response
+  :is(
+    .answer-head,
+    .answer-brand,
+    .answer-copy,
+    .answer-sources,
+    .answer-sources button,
+    .answer-sources > span,
+    .answer-excerpt a,
+    .answer-follow,
+    .answer-warning,
+    .answer-log summary
+  ) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.artha-response
+  :is(
+    .answer-head,
+    .answer-sources,
+    .answer-warning,
+    .answer-follow,
+    .answer-excerpt a
+  )
+  svg {
+  height: 15px;
+  width: 15px;
+  flex: none;
+}
+.artha-response .answer-head {
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.artha-response .answer-head:empty {
+  display: none;
+}
+.artha-response .answer-brand {
+  font-size: 12px;
+  color: var(--mint);
+  letter-spacing: 0.18em;
+  font-weight: 650;
+}
+.artha-response .answer-brand svg {
+  height: 23px;
+  width: 23px;
+}
+.artha-response .answer-head details.answer-log {
+  margin: 0;
+  flex: 1;
+  min-width: 120px;
+}
+.answer-log summary {
+  list-style: none;
+  cursor: pointer;
+  width: fit-content;
+}
+.answer-log summary::-webkit-details-marker {
+  display: none;
+}
+.answer-log[open] summary svg:last-child {
+  transform: rotate(180deg);
+}
+.answer-log ol {
+  margin: 10px 0;
+  border-left: 1px solid #52717d;
+  padding-left: 14px;
+  list-style: none;
+  line-height: 1.8;
+  font-size: 13px;
+}
+.answer-log .failed {
+  color: #ffad97;
+}
+.artha-response button.answer-copy {
+  margin-left: auto;
+  padding: 7px;
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 12px;
+}
+.artha-response .answer-sources {
+  flex-wrap: wrap;
+  font-size: 12px;
+  gap: 6px;
+  margin: 0 0 18px;
+  color: var(--muted);
+}
+.answer-sources > span {
+  margin-right: 4px;
+}
+.artha-response .answer-sources button,
+.artha-response button.answer-follow {
+  cursor: pointer;
+  background: #162639a6;
+  border: 1px solid #93c7dd30;
+  padding: 5px 10px;
+  border-radius: 16px;
+  color: #d3e4f4;
+}
+.answer-sources button span:first-child {
+  font-variant-numeric: tabular-nums;
+  color: var(--mint);
+}
+.answer-sources button span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: min(44vw, 175px);
+}
+.artha-response .answer-sources button:is(:hover, [aria-pressed="true"]),
+.artha-response button.answer-follow:hover {
+  border-color: #70ead0a8;
+  color: var(--mint);
+}
+.answer-excerpt {
+  border-left: 2px solid var(--mint);
+  background: #17344355;
+  border-radius: 0 12px 12px 0;
+  padding: 14px 18px;
+  font-size: 14px;
+  margin-bottom: 20px;
+}
+.answer-excerpt p {
+  color: #b7c9dd;
+  margin: 6px 0;
+}
+.answer-excerpt a {
+  color: var(--mint);
+  width: fit-content;
+}
+.artha-response .prose {
+  font-size: 16px;
+  line-height: 1.8;
+  letter-spacing: normal;
+  color: #d5dfed;
+}
+.artha-response .prose p {
+  font-size: inherit;
+  line-height: inherit;
+  color: inherit;
+  white-space: normal;
+  margin: 0 0 14px;
+}
+.artha-response .prose > p:first-child {
+  color: #edf4ff;
+  font-size: 1.04em;
+}
+.artha-response .prose :is(h1, h2, h3, h4) {
+  color: #edf5ff;
+  border: none;
+  background: none;
+  padding: 0;
+  margin: 1.4em 0 0.55em;
+  font-size: 1.18em;
+  font-weight: 650;
+  line-height: 1.45;
+  letter-spacing: normal;
+}
+.artha-response .prose h1 {
+  font-size: 1.45em;
+}
+.artha-response .prose h3:before {
+  content: "";
+  display: inline-block;
+  width: 4px;
+  height: 0.92em;
+  background: var(--mint);
+  border-radius: 4px;
+  margin-right: 10px;
+  vertical-align: -0.06em;
+}
+.artha-response .prose hr {
+  background: #a8c5ed26;
+  margin: 1.5em 0;
+}
+.artha-response .prose hr + :is(h2, h3) {
+  margin-top: 0;
+}
+.artha-response .prose :is(ul, ol) {
+  padding-inline-start: 1.4em;
+  margin: 10px 0 18px;
+}
+.artha-response .prose ul {
+  list-style: disc;
+}
+.artha-response .prose ol {
+  list-style: decimal;
+}
+.artha-response .prose li {
+  padding-inline-start: 4px;
+  margin: 0.45em 0;
+}
+.artha-response .prose li::marker {
+  color: var(--mint);
+}
+.artha-response .prose strong {
+  font-weight: 650;
+  color: #f1f6fc;
+}
+.artha-response .prose a:not(.answer-ref) {
+  display: inline;
+  color: #8ddaff;
+  border: 0;
+  background: none;
+  font-size: inherit;
+  font-weight: 500;
+  padding: 0;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.artha-response .prose a svg {
+  display: inline;
+  width: 12px;
+  height: 12px;
+}
+.artha-response .prose a.answer-ref {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  vertical-align: super;
+  font: 600 11px/1 system-ui;
+  min-width: 19px;
+  height: 19px;
+  color: var(--mint);
+  background: #6de7d51c;
+  border: 1px solid #80ecd032;
+  margin: 0 2px;
+  text-decoration: none;
+  border-radius: 7px;
+}
+.artha-response .prose a.answer-ref:hover {
+  background: #22535a;
+}
+.artha-response table.artha-table {
+  font-size: 15px;
+  background: #0b1526;
+}
+.artha-response .artha-table thead {
+  background: #142b3c;
+  text-transform: none;
+  border-bottom: 1px solid #79dcd437;
+}
+.artha-response .artha-table th {
+  color: #a8f2e6;
+  font-size: 14px;
+}
+.artha-response .artha-table tr:nth-child(even) {
+  background: #89bfff09;
+}
+.artha-response .artha-table td {
+  color: #d8e3f4;
+}
+.artha-response .answer-warning {
+  font-size: 13px;
+  color: #ebc995;
+  margin: 12px 0;
+}
+.artha-response button.answer-follow {
+  text-align: left;
+  font-size: 14px;
+  padding: 10px 14px;
+  margin: 16px 0;
+  max-width: 100%;
+  line-height: 1.6;
+  color: var(--mint);
+}
+@media (max-width: 640px) {
+  .artha-response .prose {
+    font-size: 15px;
+  }
+  .artha-response .answer-head {
+    gap: 10px;
+  }
+  .astra.talk .thread {
+    padding-inline: 5px;
+  }
+  .artha-response .prose table.artha-table :is(th, td) {
+    padding: 0.65rem 0.8rem;
+    max-width: 62vw;
+  }
+}
+.table-tools {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  background: #0b1526;
+  color: #b4cbe0;
+  padding: 4px 8px;
+}
+.table-tools button,
+.astra .table-tools button {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  cursor: pointer;
+  padding: 7px 9px;
+  font: 500 12px/1.4 system-ui;
+  border-radius: 8px;
+}
+.table-tools button:hover {
+  background: #214055;
+  color: white;
+}
+.table-tools svg,
+.astra .table-tools svg {
+  height: 14px;
+  width: 14px;
+}
+dialog.table-dialog {
+  background: #0b1526;
+  color: #dbe3f0;
+  inset: 0;
+  margin: auto;
+  width: min(96vw, 1440px);
+  max-width: 98vw;
+  max-height: 94dvh;
+  border-radius: 16px;
+  border: 1px solid #78dec944;
+  padding: 0;
+}
+.table-dialog::backdrop {
+  background: #010715d9;
+  backdrop-filter: blur(6px);
+}
+.table-scroll {
+  overflow: auto;
+  max-height: calc(94dvh - 54px);
+  overscroll-behavior: contain;
+}
+.table-scroll th {
+  position: sticky;
+  top: 0;
+  background: #142b3c;
+  z-index: 1;
+}
+.table-dialog .table-scroll table.artha-table :is(th, td) {
+  max-width: min(75vw, 34rem);
+  min-width: 8rem;
+  border-bottom: 1px solid #95bbcc26;
+}

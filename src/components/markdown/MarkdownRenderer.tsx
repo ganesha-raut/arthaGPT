@@ -6,13 +6,29 @@ import rehypeKatex from 'rehype-katex';
 import rehypeHighlight from 'rehype-highlight';
 import { CodeBlock } from '../message/CodeBlock';
 import { MermaidRenderer } from './MermaidRenderer';
-import { ChevronRight, ExternalLink, Play } from 'lucide-react';
+import { ExternalLink, Play, Maximize2, Copy, X } from 'lucide-react';
 import { useChatStore } from '../../store/chatStore';
 
 import 'katex/dist/katex.min.css';
 
 function ScrollTable({ children, node: _node, ...props }: React.ComponentProps<'table'> & {node?: unknown}) {
   const viewport = React.useRef<HTMLDivElement>(null);
+  const dialog = React.useRef<HTMLDialogElement>(null);
+  const [feedback, setFeedback] = React.useState('');
+  async function copyTable() {
+    const table = viewport.current?.querySelector("table");
+    if (!table) return;
+    const tsv = Array.from(table.rows, row => Array.from(row.cells, cell => {
+      const value = cell.innerText.replace(/[\t\r\n]+/g, " ").trim();
+      // Spreadsheet applications may otherwise evaluate model text as a formula.
+      return /^[=+@-]/.test(value) ? "'" + value : value;
+    }).join("\t")).join("\n");
+    try {
+      await navigator.clipboard.writeText(tsv);
+      setFeedback("Copied");
+    } catch { setFeedback("Copy failed"); }
+    setTimeout(() => setFeedback(""), 1800);
+  }
   const [limit, setLimit] = React.useState(0);
   const [position, setPosition] = React.useState(0);
   React.useLayoutEffect(() => {
@@ -29,6 +45,17 @@ function ScrollTable({ children, node: _node, ...props }: React.ComponentProps<'
   }, []);
   return (
     <div className="my-5 w-full min-w-0 max-w-full overflow-hidden rounded-xl border border-teal-300/20 bg-slate-950/30">
+      <div className="table-tools">
+        <button type="button" onClick={copyTable}><Copy/>{feedback || "Copy table"}</button>
+        <button type="button" onClick={()=>dialog.current?.showModal()}><Maximize2/>Expand</button>
+      </div>
+      <dialog ref={dialog} aria-label="Expanded table" className="table-dialog">
+        <div className="table-tools">
+          <button type="button" onClick={copyTable}><Copy/>{feedback || "Copy table"}</button>
+          <button type="button" onClick={()=>dialog.current?.close()}><X/>Close</button>
+        </div>
+        <div tabIndex={0} className="table-scroll"><table className="artha-table text-left">{children}</table></div>
+      </dialog>
       <div ref={viewport} className="overflow-x-auto overscroll-x-contain" tabIndex={0}
         role="region" aria-label="Scrollable table" onScroll={e => setPosition(e.currentTarget.scrollLeft)}>
         <table className="artha-table text-sm text-left text-zinc-300 border-collapse" {...props}>
@@ -50,6 +77,7 @@ function ScrollTable({ children, node: _node, ...props }: React.ComponentProps<'
 
 interface MarkdownRendererProps {
   content: string;
+  sourceLinks?: string[];
 }
 
 function extractTextContent(children: any): string {
@@ -59,7 +87,7 @@ function extractTextContent(children: any): string {
   return '';
 }
 
-export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content }) => {
+export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content, sourceLinks }) => {
   const setSandboxCode = useChatStore(state => state.setSandboxCode);
   const components = {
     // Code blocks
@@ -109,78 +137,6 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content }) =
     },
     td({ children, ...props }: any) {
       return <td className="px-5 py-3 text-zinc-300" {...props}>{children}</td>;
-    },
-
-    // Lists — styled as colorful cards
-    ul({ children, ...props }: any) {
-      const hasTask = React.Children.toArray(children).some((child: any) => {
-        const itemChildren = child?.props?.children;
-        if (!itemChildren) return false;
-        return React.Children.toArray(itemChildren).some((c: any) => c?.props?.type === 'checkbox');
-      });
-
-      if (hasTask) {
-        return <ul className="space-y-2.5 my-3" {...props}>{children}</ul>;
-      }
-
-      return (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 my-4">
-          {children}
-        </div>
-      );
-    },
-    ol({ children, ...props }: any) {
-      return (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 my-4 font-sans" {...props}>
-          {React.Children.map(children, (child: any, idx: number) => {
-            if (!React.isValidElement(child)) return child;
-            return React.cloneElement(child, { 'data-index': idx + 1 } as any);
-          })}
-        </div>
-      );
-    },
-    li({ children, ...props }: any) {
-      const hasCheckbox = React.Children.toArray(children).some((c: any) => c?.props?.type === 'checkbox');
-      if (hasCheckbox) {
-        return <li className="flex items-center gap-1 my-1.5" {...props}>{children}</li>;
-      }
-
-      const indexLabel = props['data-index'] || null;
-      // Cycle through colorful accents
-      const colors = [
-        'border-emerald-500/30 hover:border-emerald-400/60 bg-emerald-950/20 hover:bg-emerald-950/40',
-        'border-violet-500/30 hover:border-violet-400/60 bg-violet-950/20 hover:bg-violet-950/40',
-        'border-sky-500/30 hover:border-sky-400/60 bg-sky-950/20 hover:bg-sky-950/40',
-        'border-amber-500/30 hover:border-amber-400/60 bg-amber-950/20 hover:bg-amber-950/40',
-        'border-pink-500/30 hover:border-pink-400/60 bg-pink-950/20 hover:bg-pink-950/40',
-        'border-teal-500/30 hover:border-teal-400/60 bg-teal-950/20 hover:bg-teal-950/40',
-      ];
-      const iconColors = [
-        'bg-emerald-500/15 border-emerald-500/30 text-emerald-400 group-hover:bg-emerald-500 group-hover:text-black',
-        'bg-violet-500/15 border-violet-500/30 text-violet-400 group-hover:bg-violet-500 group-hover:text-white',
-        'bg-sky-500/15 border-sky-500/30 text-sky-400 group-hover:bg-sky-500 group-hover:text-black',
-        'bg-amber-500/15 border-amber-500/30 text-amber-400 group-hover:bg-amber-500 group-hover:text-black',
-        'bg-pink-500/15 border-pink-500/30 text-pink-400 group-hover:bg-pink-500 group-hover:text-white',
-        'bg-teal-500/15 border-teal-500/30 text-teal-400 group-hover:bg-teal-500 group-hover:text-black',
-      ];
-      const idx = ((indexLabel || 1) - 1) % colors.length;
-
-      return (
-        <div
-          className={`p-4 border rounded-xl flex items-start gap-3 transition-all hover:scale-[1.01] hover:shadow-lg group cursor-pointer duration-200 ${colors[idx]}`}
-          {...props}
-        >
-          <div className={`w-5 h-5 rounded-md border flex items-center justify-center flex-shrink-0 mt-0.5 transition-all ${iconColors[idx]}`}>
-            {indexLabel
-              ? <span className="text-[10px] font-mono font-bold">{indexLabel}</span>
-              : <ChevronRight className="w-3.5 h-3.5 stroke-[3]" />
-            }
-          </div>
-          <span className="text-zinc-300 group-hover:text-zinc-100 transition-colors text-xs sm:text-sm font-medium select-text">
-            {children}
-          </span>
-        </div>
-      );
     },
 
     // Blockquote
@@ -255,7 +211,13 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content }) =
     },
 
     // Links
-    a({ href, children, ...props }: any) {
+    a({ href, children, node: _node, ...props }: any) {
+      const id = /^#artha-source-(\d+)$/.exec(href || "")?.[1];
+      if(id && sourceLinks){
+        const url=sourceLinks[Number(id)-1];
+        if (!url) return <>{children}</>;
+        return <a href={url} className="answer-ref" aria-label={`Source ${id} · ${new URL(url).hostname}`} title={url} target="_blank" rel="noopener noreferrer">{id}</a>;
+      }
       return (
         <a
           href={href}
@@ -414,7 +376,7 @@ ${jsContent}
   };
 
   return (
-    <div className="prose prose-invert prose-zinc max-w-none text-sm leading-relaxed">
+    <div className="prose [&_ul]:list-disc [&_ol]:list-decimal [&_ol]:pl-5 [&_ul]:pl-5 prose-invert prose-zinc max-w-none text-sm leading-relaxed">
       <ReactMarkdown
         remarkPlugins={[remarkGfm, remarkMath]}
         rehypePlugins={[rehypeKatex, rehypeHighlight]}

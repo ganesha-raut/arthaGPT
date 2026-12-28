@@ -1,0 +1,159 @@
+import { useState } from "react";
+import {
+  ArrowUpRight,
+  Check,
+  ChevronDown,
+  Copy,
+  Globe2,
+  Orbit,
+  Activity,
+  CornerDownRight,
+  AlertCircle,
+} from "lucide-react";
+import { MarkdownRenderer } from "../components/markdown/MarkdownRenderer";
+import { copyAnswer, presentation } from "./answer";
+import type { Evidence } from "./research";
+import "./answer.css";
+
+function domain(link: string) {
+  try {
+    const u = new URL(link);
+    return /^https?:$/.test(u.protocol) && !u.username && !u.password
+      ? u.hostname.replace(/^www\./, "")
+      : "";
+  } catch {
+    return "";
+  }
+}
+export function Answer({
+  content,
+  trace = [],
+  sources = [],
+  ask,
+  compact = false,
+  streaming = false,
+}: {
+  content: string;
+  trace?: string[];
+  sources?: Evidence[];
+  ask?: (s: string) => void;
+  compact?: boolean;
+  streaming?: boolean;
+}) {
+  const [active, select] = useState<number | null>(null);
+  const [copied, copy] = useState("");
+  const { markdown, suggestions, unmatched } = presentation(content, sources);
+  const marathi = /[\u0900-\u097F]/.test(markdown);
+  const [expanded, setExpanded] = useState(false);
+  const more = sources.length > 3;
+  const source = active === null ? undefined : sources[active];
+  const choose = (n: number) => select(n === active ? null : n);
+  return (
+    <div className="artha-response">
+      <div className="answer-head">
+        {!compact && (
+          <span className="answer-brand">
+            <Orbit />
+            ARTHA
+          </span>
+        )}
+        {!!trace.length && (
+          <details className="answer-log">
+            <summary>
+              <Activity /> {trace.length}{" "}
+              {trace.length === 1 ? "step" : "steps"} <ChevronDown />
+            </summary>
+            <ol>
+              {trace.map((line, i) => (
+                <li key={i} className={line.startsWith("×") ? "failed" : ""}>
+                  {line}
+                </li>
+              ))}
+            </ol>
+          </details>
+        )}
+        {!compact && !streaming && (
+          <button
+            className="answer-copy"
+            aria-label="Copy answer"
+            title="Copy answer with sources"
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(
+                  copyAnswer(content, sources),
+                );
+                copy("Copied");
+              } catch {
+                copy("Copy failed");
+              }
+              setTimeout(() => copy(""), 2200);
+            }}
+          >
+            {copied === "Copied" ? <Check /> : <Copy />}
+            {copied}
+          </button>
+        )}
+      </div>
+      {sources.length > 0 && (
+        <div className="answer-sources">
+          <span>
+            <Globe2 />
+            {marathi ? "स्रोत" : "Sources"}
+          </span>
+          {sources.slice(0, expanded ? sources.length : 3).map((item, i) => (
+            <button
+              key={i}
+              title={item.title}
+              aria-pressed={active === i}
+              onClick={() => choose(i)}
+            >
+              <span>{i + 1}</span>
+              <span>{domain(item.url) || item.title}</span>
+            </button>
+          ))}
+          {more && (
+            <button onClick={() => setExpanded(!expanded)}>
+              {expanded ? "−" : "+" + (sources.length - 3)}
+            </button>
+          )}
+        </div>
+      )}
+      {source && (
+        <div className="answer-excerpt">
+          <strong>{source.title}</strong>
+          {source.quote && <p>{source.quote}</p>}
+          {domain(source.url) && (
+            <a target="_blank" rel="noopener noreferrer" href={source.url}>
+              {domain(source.url)} <ArrowUpRight />
+            </a>
+          )}
+        </div>
+      )}
+      <MarkdownRenderer
+        content={markdown}
+        sourceLinks={sources.map((s) => (domain(s.url) ? s.url : ""))}
+      />
+      {unmatched && !streaming && (
+        <div className="answer-warning">
+          <AlertCircle />
+          {marathi
+            ? "काही संदर्भ वाचलेल्या पानांशी जुळले नाहीत. त्या दाव्यांची पडताळणी बाकी आहे."
+            : "Some references did not match the pages read. Those claims remain unverified."}
+        </div>
+      )}
+      {!streaming &&
+        ask &&
+        suggestions.map((s, i) => (
+          <button
+            className="answer-follow"
+            key={i}
+            onClick={() => ask(s.query)}
+          >
+            <CornerDownRight />
+            {s.label}
+            <ArrowUpRight />
+          </button>
+        ))}
+    </div>
+  );
+}
