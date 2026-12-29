@@ -670,8 +670,27 @@ export async function runAgent(
         : message,
     ),
   ];
+  const formatTraceReport = (raw: string) =>
+    raw
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => {
+        if (line.startsWith("Plan · "))
+          return `> **Thinking:** ${line.slice(7)}`;
+        if (line.startsWith("Checklist · "))
+          return `- **Steps:** ${line.slice(12)}`;
+        if (line.startsWith("$ "))
+          return `- \`${line}\` *(running)*`;
+        if (line.startsWith("✓ $ "))
+          return `- ✓ \`${line.slice(2)}\``;
+        if (line.startsWith("× $ "))
+          return `- ✗ \`${line.slice(2)}\``;
+        return `- ${line}`;
+      })
+      .join("\n");
+  const reportStructured = (s: string) => report(formatTraceReport(s));
   const trace: string[] = [];
-  const terminal = terminalSession(trace, report, signal);
+  const terminal = terminalSession(trace, reportStructured, signal);
   const task =
     context.messages.filter((m) => m.role === "user").at(-1)?.content || "";
   let requireChange = false,
@@ -833,7 +852,7 @@ export async function runAgent(
     step,
   }: typeof State.State): Promise<Answer | Call[]> {
     signal.throwIfAborted();
-    await report(
+    await reportStructured(
       [
         ...trace,
         step
@@ -879,14 +898,14 @@ export async function runAgent(
         ? requestPlan(model, task, signal).then(async (plan) => {
             if (plan) {
               trace.push("Plan · " + plan);
-              await report(trace.join("\n"));
+              await reportStructured(trace.join("\n"));
             }
           })
         : Promise.resolve();
     let [response] = await Promise.all([routeRequest, planRequest]);
     if (response.status === 429 && pages.length && !lastDraft) {
       trace.push(provider + " limit · summarizing compact evidence");
-      await report(trace.join("\n"));
+      await reportStructured(trace.join("\n"));
       response = await aiFetch("/.netlify/functions/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1048,6 +1067,7 @@ export async function runAgent(
       if (!cmd) throw Error("Provide a command");
       const isDaemon = Boolean(args.isDaemon);
       if (
+        !args.__batchApproved &&
         !(await requestApproval(
           `Run Cloud ${isDaemon ? "background server" : "terminal"}?\n${cmd}`,
         ))
@@ -1328,9 +1348,114 @@ export async function runAgent(
     }
     return execute(root!, name, args as Args, signal, approvedFolders);
   }
+  const parallelSafe = new Set([
+    "start_task",
+    "manage_task",
+    "read_file",
+    "lines",
+    "glob",
+    "grep",
+    "find",
+    "search",
+    "list",
+    "tree",
+    "outline",
+    "python_search",
+    "python_scrape",
+    "web_search",
+    "read_page",
+    "video_transcript",
+    "curl",
+    "spawn_subagent",
+    "memory_recall",
+    "memory_save",
+    "list_skills",
+    "skill",
+    "todo_write",
+  ]);
+  const batchApprovedCommands = new Set<string>();
   async function observe(calls: Call[]): Promise<Answer | null> {
     messages.push({ role: "assistant", content: null, tool_calls: calls });
-    for (const call of calls) {
+
+    // Pre-authorize workspace once if any call requires local/Cloud files
+    if (calls.some((c) => !webTools.has(c.function.name))) {
+      root ??= cloudRoot ?? (await localRoot());
+      if (!authorized) {
+        const first = calls.find((c) => !webTools.has(c.function.name))!;
+        if (
+          !(await requestApproval(
+            "Allow Artha to work in “" +
+              root.name +
+              "” for this task? Selected excerpts and results will go to " +
+              provider +
+              ". First step: " +
+              first.function.name,
+          ))
+        )
+          return {
+            answer: "Workspace access cancelled.",
+            trace,
+            sources: [],
+          };
+        authorized = true;
+        const projectDocs = await loadProjectInstructions(root);
+        if (projectDocs) {
+          const sys = messages[0] as { role: string; content: string };
+          sys.content += projectDocs;
+          trace.push("Loaded project instructions (ARTHA.md/AGENTS.md)");
+        }
+        const inventory = await terminal.run("list", { path: "" }, invoke);
+        if (inventory.ok && Array.isArray(inventory.output)) {
+          const entries = inventory.output.slice(0, 15).join(", ");
+          inventorySummary = clean(entries).slice(0, 300);
+          trace.push(
+            "Workspace · " +
+              clean(root.name) +
+              " · " +
+              clean(entries).slice(0, 230),
+          );
+        }
+      }
+    }
+
+    // Batch-approve multiple start_task calls so they can run concurrently
+    const startTaskCalls = calls.filter((c) => c.function.name === "start_task");
+    if (startTaskCalls.length > 1) {
+      const cmds = startTaskCalls
+        .map((c, i) => {
+          try {
+            const a = JSON.parse(c.function.arguments);
+            return `${i + 1}. ${String(a.command || "").trim()}`;
+          } catch {
+            return "";
+          }
+        })
+        .filter(Boolean);
+      if (cmds.length > 1) {
+        const ok = await requestApproval(
+          `Run ${cmds.length} Cloud terminals concurrently?\n${cmds.join("\n")}`,
+        );
+        if (!ok) {
+          return {
+            answer: "Cancelled concurrent terminal batch.",
+            trace,
+            sources: [],
+          };
+        }
+        for (const c of startTaskCalls) {
+          try {
+            const a = JSON.parse(c.function.arguments);
+            if (a.command) batchApprovedCommands.add(String(a.command).trim());
+          } catch {
+            // ignore
+          }
+        }
+      }
+    }
+
+    const runOne = async (
+      call: Call,
+    ): Promise<{ early?: Answer; toolMessage?: unknown }> => {
       signal.throwIfAborted();
       const name = call.function.name;
       const isWeb = webTools.has(name);
@@ -1343,43 +1468,8 @@ export async function runAgent(
             " " +
             String(args.path || args.name || args.command || args.repo || ""),
         ).slice(0, 135);
-        if (!isWeb) {
-          root ??= cloudRoot ?? (await localRoot());
-          if (!authorized) {
-            if (
-              !(await requestApproval(
-                "Allow Artha to work in “" +
-                  root.name +
-                  "” for this task? Selected excerpts and results will go to " +
-                  provider +
-                  ". First step: " +
-                  action,
-              ))
-            )
-              return {
-                answer: "Workspace access cancelled.",
-                trace,
-                sources: [],
-              };
-            authorized = true;
-            const projectDocs = await loadProjectInstructions(root);
-            if (projectDocs) {
-              const sys = messages[0] as { role: string; content: string };
-              sys.content += projectDocs;
-              trace.push("Loaded project instructions (ARTHA.md/AGENTS.md)");
-            }
-            const inventory = await terminal.run("list", { path: "" }, invoke);
-            if (inventory.ok && Array.isArray(inventory.output)) {
-              const entries = inventory.output.slice(0, 15).join(", ");
-              inventorySummary = clean(entries).slice(0, 300);
-              trace.push(
-                "Workspace · " +
-                  clean(root.name) +
-                  " · " +
-                  clean(entries).slice(0, 230),
-              );
-            }
-          }
+        if (name === "start_task" && batchApprovedCommands.has(String(args.command || "").trim())) {
+          args.__batchApproved = true;
         }
         const result = await terminal.run(name, args, invoke);
         output = result.output;
@@ -1387,35 +1477,41 @@ export async function runAgent(
         if (name === "build_app" && (output as Built)?.dir) {
           const built = output as Built;
           if (terminal.pending.size && !built.error)
-            return incomplete([
-              ...terminal.pending.values(),
-              "Project saved in " + built.dir,
-            ]);
+            return {
+              early: incomplete([
+                ...terminal.pending.values(),
+                "Project saved in " + built.dir,
+              ]),
+            };
           const mr = /[\u0900-\u097f]/.test(task);
           if (built.error)
             return {
-              answer:
-                (mr
-                  ? "चाचणी अयशस्वी झाली. मसुदा सेव्ह केला. "
-                  : "Build check failed. Draft saved in ") +
-                built.dir +
-                "\n\n" +
-                clean(built.error),
-              sources: [],
-              trace,
+              early: {
+                answer:
+                  (mr
+                    ? "चाचणी अयशस्वी झाली. मसुदा सेव्ह केला. "
+                    : "Build check failed. Draft saved in ") +
+                  built.dir +
+                  "\n\n" +
+                  clean(built.error),
+                sources: [],
+                trace,
+              },
             };
           trace.push("✓ Saved · " + built.dir + "/index.html");
           return {
-            answer:
-              "**" +
-              built.framework +
-              "** · " +
-              built.dir +
-              "\n\n" +
-              (mr ? "कोड सेव्ह झाला." : "Project saved.") +
-              (built.terminal ? " · node --check passed" : ""),
-            trace,
-            sources: [],
+            early: {
+              answer:
+                "**" +
+                built.framework +
+                "** · " +
+                built.dir +
+                "\n\n" +
+                (mr ? "कोड सेव्ह झाला." : "Project saved.") +
+                (built.terminal ? " · node --check passed" : ""),
+              trace,
+              sources: [],
+            },
           };
         }
         if (
@@ -1444,7 +1540,7 @@ export async function runAgent(
           }
         }
         if (!ok && name === "build_app")
-          return incomplete(["Build failed · " + result.summary]);
+          return { early: incomplete(["Build failed · " + result.summary]) };
       } catch (error) {
         signal.throwIfAborted();
         const reason = (error as Error).message;
@@ -1453,38 +1549,58 @@ export async function runAgent(
             line.includes("Verified on disk"),
           );
           return {
-            answer:
-              "Cancelled: " +
-              action +
-              (done.length
-                ? "\n\nAlready saved and verified\n" +
-                  done.map((line) => "- " + line).join("\n")
-                : ""),
-            trace,
-            sources: [],
+            early: {
+              answer:
+                "Cancelled: " +
+                action +
+                (done.length
+                  ? "\n\nAlready saved and verified\n" +
+                    done.map((line) => "- " + line).join("\n")
+                  : ""),
+              trace,
+              sources: [],
+            },
           };
         }
         trace.push("× " + action + " · " + clean(reason).slice(0, 180));
         output = { error: reason };
       }
       if (!output) output = { error: "Empty tool result" };
-      messages.push({
-        role: "tool",
-        tool_call_id: call.id,
-        content: (() => {
-          const json = JSON.stringify(output, (_, value) =>
-            typeof value === "string" ? clean(value) : value,
-          );
-          const limit = isWeb ? 6500 : 2400;
-          return json.length <= limit
-            ? json
-            : JSON.stringify({
-                truncated: true,
-                excerpt: json.slice(0, limit),
-                hint: "Request a narrower range or query.",
-              });
-        })(),
-      });
+      return {
+        toolMessage: {
+          role: "tool",
+          tool_call_id: call.id,
+          content: (() => {
+            const json = JSON.stringify(output, (_, value) =>
+              typeof value === "string" ? clean(value) : value,
+            );
+            const limit = isWeb ? 6500 : 2400;
+            return json.length <= limit
+              ? json
+              : JSON.stringify({
+                  truncated: true,
+                  excerpt: json.slice(0, limit),
+                  hint: "Request a narrower range or query.",
+                });
+          })(),
+        },
+      };
+    };
+
+    const canParallel =
+      calls.length > 1 && calls.every((c) => parallelSafe.has(c.function.name));
+    if (canParallel) {
+      const results = await Promise.all(calls.map(runOne));
+      for (const r of results) {
+        if (r.early) return r.early;
+        if (r.toolMessage) messages.push(r.toolMessage);
+      }
+    } else {
+      for (const call of calls) {
+        const r = await runOne(call);
+        if (r.early) return r.early;
+        if (r.toolMessage) messages.push(r.toolMessage);
+      }
     }
     return null;
   }

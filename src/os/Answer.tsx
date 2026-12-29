@@ -76,11 +76,18 @@ export function Answer({
               <Activity /> Activity · {trace.length} <ChevronDown />
             </summary>
             <ol>
-              {trace.map((line, i) => (
-                <li key={i} className={line.startsWith("×") ? "failed" : ""}>
-                  {line}
-                </li>
-              ))}
+              {trace.map((line, i) => {
+                const isErr = line.startsWith("×");
+                const isTerm =
+                  line.startsWith("$ ") ||
+                  line.startsWith("✓ $ ") ||
+                  line.startsWith("× $ ");
+                return (
+                  <li key={i} className={isErr ? "failed" : ""}>
+                    {isTerm ? <code>{line}</code> : line}
+                  </li>
+                );
+              })}
             </ol>
           </details>
         )}
@@ -106,7 +113,11 @@ export function Answer({
           </button>
         )}
       </div>
-      {workPlan && !streaming && <p className="work-plan">{workPlan}</p>}
+      {workPlan && !streaming && (
+        <div className="work-plan">
+          <strong>Thinking:</strong> {workPlan}
+        </div>
+      )}
       {!streaming && prompt && (
         <details className="task-report">
           <summary>Task report</summary>

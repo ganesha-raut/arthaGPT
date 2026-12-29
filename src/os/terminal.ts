@@ -35,7 +35,8 @@ export function command(name: string, args: Record<string, unknown>) {
       args.id ||
       "",
   );
-  const label = redact((name === "shell" ? "" : name + " ") + target)
+  const isShell = name === "shell" || name === "start_task";
+  const label = redact((isShell ? "$ " : name + " ") + target)
     .replace(/[\r\n]+/g, " ")
     .slice(0, 180);
   return { name, args, label };

@@ -28,6 +28,14 @@ export function toolMiddleware() {
       !path
     )
       throw Error("Supply a workspace file or folder path");
+    if (name === "start_task" && !String(args.command || "").trim())
+      throw Error("Supply a terminal command");
+    if (
+      name === "manage_task" &&
+      args.action !== "list" &&
+      !String(args.taskId || "").trim()
+    )
+      throw Error("Supply a taskId");
     if (name === "patch" && !seen.has(path))
       throw Error(
         "Inspect the target with read_file or lines first, then patch the exact text.",
@@ -46,7 +54,7 @@ export function toolMiddleware() {
       typeof value === "object" &&
       (!!value.error ||
         ("verified" in value && !value.verified) ||
-        ("exitCode" in value && value.exitCode !== 0))
+        ("exitCode" in value && value.exitCode !== 0 && value.exitCode !== null))
     );
     if (!ok) failures.add(call.key);
     if (
@@ -63,23 +71,33 @@ export function toolMiddleware() {
     const summary = !ok
       ? String(
           value.error ||
-            (value.exitCode !== undefined
+            (value.exitCode !== undefined && value.exitCode !== null
               ? "Exit " + value.exitCode
               : "Verification failed"),
         )
-      : call.name === "github" && value?.installed
-        ? "Source imported · " +
-          (value.files ? value.files + " files · " : "") +
-          value.installed
-        : value?.verified === true
-          ? "Verified on disk" + (value.line ? " · line " + value.line : "")
-          : Array.isArray(value?.hits)
-            ? value.hits.length + " matches"
-            : Array.isArray(output)
-              ? output.length + " results"
-              : value?.exitCode === 0
-                ? "Exit 0"
-                : "";
+      : call.name === "start_task" && value?.taskId
+        ? `${value.taskId} · ${value.status}${value.pid ? " (pid " + value.pid + ")" : ""}`
+        : call.name === "manage_task" && Array.isArray(value?.tasks)
+          ? `${value.tasks.length} terminals`
+          : call.name === "manage_task" && value?.taskId
+            ? `${value.taskId} · ${value.status}`
+            : call.name === "github" && value?.installed
+              ? "Source imported · " +
+                (value.files ? value.files + " files · " : "") +
+                value.installed
+              : value?.verified === true
+                ? "Verified on disk" + (value.line ? " · line " + value.line : "")
+                : Array.isArray(value?.hits)
+                  ? value.hits.length + " matches"
+                  : Array.isArray(value?.results)
+                    ? value.results.length + " results"
+                    : Array.isArray(value?.skills)
+                      ? value.skills.length + " skills"
+                      : Array.isArray(output)
+                        ? output.length + " results"
+                        : value?.exitCode === 0
+                          ? "Exit 0"
+                          : "";
     if (ok && call.name === "build_app")
       return { ok, summary: "Saved " + value.dir };
     if (ok && Array.isArray(value?.rows))
