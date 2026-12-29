@@ -14,14 +14,65 @@ export interface SkillDoc extends SkillMeta {
 const BUILTIN_SKILLS: Record<string, { description: string; instructions: string }> = {
   "systematic-debugging": {
     description:
-      "Root-cause debugging workflow: reproduce, isolate, inspect call sites, apply minimal fix, and verify.",
+      "4-phase root cause debugging (Hermes): tight feedback loop, isolate cause, minimal fix, verify.",
     instructions: [
-      "# Systematic Debugging",
-      "1. Reproduce or locate the exact failing symptom using grep, read_file, or shell checks.",
-      "2. Isolate the root cause by tracing inputs, state, and call sites (cite file:line).",
-      "3. Never guess or apply blind patches; inspect the target lines first.",
-      "4. Apply the minimal patch needed to fix the root cause.",
-      "5. Re-run syntax, build, or test checks and report only observed results.",
+      "# Systematic Debugging (4-Phase)",
+      "Iron Law: NO FIXES WITHOUT ROOT CAUSE INVESTIGATION FIRST.",
+      "1. Root Cause Investigation: Read full errors/stack traces; build a tight deterministic repro command (red -> green) before editing.",
+      "2. Pattern & Call-Site Analysis: Inspect surrounding code with read_file and grep; check recent changes.",
+      "3. Hypothesis & Minimal Fix: Form one clear hypothesis and apply the smallest patch to fix the root cause.",
+      "4. Verification: Re-run the repro/test command and confirm exit code 0 before reporting.",
+    ].join("\n"),
+  },
+  "test-driven-development": {
+    description:
+      "TDD (Hermes): enforce RED-GREEN-REFACTOR — write a failing test before production code.",
+    instructions: [
+      "# Test-Driven Development (TDD)",
+      "Iron Law: NO PRODUCTION CODE WITHOUT A FAILING TEST FIRST.",
+      "1. RED: Write one minimal test for the expected behavior and run it to watch it fail.",
+      "2. GREEN: Write the minimal code needed to make the test pass.",
+      "3. REFACTOR: Clean up duplication while keeping all tests green.",
+    ].join("\n"),
+  },
+  "codebase-inspection": {
+    description:
+      "Inspect unfamiliar codebases fast using tree, glob, outline, grep, and targeted read_file.",
+    instructions: [
+      "# Codebase Inspection",
+      "1. Map entry points and directory layout with tree and glob.",
+      "2. Use outline and grep to locate symbols without reading entire large files.",
+      "3. Read exact line ranges with read_file and cite file:line for every claim.",
+    ].join("\n"),
+  },
+  "simplify-code": {
+    description:
+      "Refactor complex code for clarity, minimal nesting, and zero dead paths while preserving behavior.",
+    instructions: [
+      "# Simplify Code",
+      "1. Ensure existing tests/build pass before refactoring.",
+      "2. Remove dead branches, duplicate helpers, and unnecessary indirection.",
+      "3. Keep public APIs and comments intact unless asked; re-run tests/build to verify.",
+    ].join("\n"),
+  },
+  "grounded-citations": {
+    description:
+      "Ground research answers and reports in verifiable [S#] citations and flag unverified claims.",
+    instructions: [
+      "# Grounded Citations",
+      "1. Attach [S#] source IDs next to every external factual claim.",
+      "2. Quote only text literally present in fetched tool output.",
+      "3. Explicitly flag gaps or unverified assumptions instead of guessing.",
+    ].join("\n"),
+  },
+  "hermes-learning": {
+    description:
+      "Self-improving loop: save reusable workflows as Skills/<name>/SKILL.md via skill_manage and durable facts via memory_save.",
+    instructions: [
+      "# Self-Improving Learning Loop",
+      "1. After solving a tricky multi-step workflow, save a reusable SKILL.md using skill_manage.",
+      "2. Save durable user preferences, project conventions, or environment facts using memory_save.",
+      "3. Check memory_recall and list_skills at the start of related future tasks.",
     ].join("\n"),
   },
   "code-review": {
@@ -101,6 +152,16 @@ const BUILTIN_SKILLS: Record<string, { description: string; instructions: string
     ].join("\n"),
   },
 };
+
+export function formatSkillMarkdown(
+  name: string,
+  description: string,
+  instructions: string,
+): string {
+  const safeName = name.trim().toLowerCase().replace(/[^a-z0-9_-]/g, "-");
+  const safeDesc = description.replace(/[\r\n"]+/g, " ").trim();
+  return `---\nname: ${safeName}\ndescription: "${safeDesc}"\n---\n\n${instructions.trim()}\n`;
+}
 
 const ALIASES: Record<string, string> = {
   review: "code-review",

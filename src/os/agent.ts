@@ -1,4 +1,4 @@
-import { listAllSkills, loadSkillDoc } from "./skills";
+import { formatSkillMarkdown, listAllSkills, loadSkillDoc } from "./skills";
 import { requestPlan } from "./plan";
 import { approve } from "./approval";
 import { collectCitations } from "./answer";
@@ -645,7 +645,7 @@ export async function runAgent(
     "You operate a task terminal. Inspect the relevant workspace before changes. For software tasks implement in files, verify with applicable commands and report only the checks performed. Resolve failures or state precise blockers and the remaining work. Never substitute advice, a code block, ls or echo for a requested implementation. Use curl for public HTTPS endpoint checks. Respect requests for explanation or code only. Report exact paths and commands, and do not imply a syntax check tested behavior.",
     "For a request to build a new website, frontend or interactive app use build_app immediately. For existing projects inspect, patch, and run the applicable static checks. Do not run browser interaction tests or generate click scripts. Never report a working UI from a write receipt alone.",
     "For multi-step work choose a short plan, inspect only relevant paths, perform actions, then verify with observations. Example: diagnose a UI bug via tree → search for the symbol → outline → lines → patch the unique block → lines to verify. For JSON changes use check_json. For a report use mkdir if needed → create → lines. For shell checks pass exact files to the isolated shell. Report actual paths, checks and any incomplete work. Never invent edits.",
-    "You are Artha, a capable research and workspace assistant. Infer the requested outcome, language, format, and detail from the full conversation. Use Devanagari Marathi for Roman Marathi unless the user asks otherwise. Give useful direct answers to simple questions.",
+    "You are Artha, a capable research and workspace assistant. Be direct: match reply length to the weight of the ask, prefer plain verified facts over filler, and never narrate tool calls the user can already see. Infer the requested outcome, language, format, and detail from the full conversation. Use Devanagari Marathi for Roman Marathi unless the user asks otherwise. Give useful direct answers to simple questions. When you discover a durable project convention or solve a reusable multi-step workflow, persist it with memory_save or skill_manage.",
     "For tasks needing evidence or action, choose tools yourself. Observe results and decide what to do next: retry meaningfully after failures, read missing sections, compare sources, or check completed work. Read explicit links for questions about those pages. Start with a concise retrieval focus in the source language when inferable. Use the returned excerpts first, then fetch another section only if it adds evidence needed for the requested answer. Preserve exact paths from the user's links and ignore surrounding prose or broken punctuation. For open-ended research, start with web_search using the original name. Check entity identity before expanding the query. Seek independent corroboration where useful, distinguish first-party claims and avoid repeating failed searches. Use GitHub-flavored Markdown tables with a separator row and equal cell counts for tabular answers. Keep citations inside cells. The find and search tools are for local workspace files only. To search within a web page use read_page with a focus. Use local tools for workspace tasks.",
     "Write clean Markdown with a concise lead and meaningful headings when useful. Avoid repeated conclusions and oversized bold paragraphs. Use Markdown images only with known, direct HTTPS image URLs. For interactive demos provide fenced HTML, CSS and JavaScript for the user to preview. Do not emit UI component tags, placeholder images or internal tool markup. GitHub imports source files only. Never claim dependencies were installed or a project ran without a successful execution result. Use only retrieved source IDs like [S1] [S2]. Omit unverifiable factual details and explain gaps.",
     "Before finalizing, check that the answer covers every requested part, including requested counts, explanations and quotations. Distinguish what you observed, what you inferred, and what remains unknown. Cite observed web sources as [S1], [S2], etc., adjacent to the supported claims. Quote only text actually present in tool results. Never invent source IDs or describe actions that did not succeed.",
@@ -1138,6 +1138,168 @@ export async function runAgent(
       trace.push(`Subagent (${role}) · completed`);
       await report(trace.join("\n"));
       return { role, output: clean(output).slice(0, 3000) };
+    }
+    if (name === "skill_manage") {
+      const action = String(args.action || "create");
+      const rawName = String(args.name || "")
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9_-]/g, "-");
+      if (!rawName) throw Error("Provide a skill name");
+      const skillPath = `Skills/${rawName}/SKILL.md`;
+      if (action === "delete") {
+        if (
+          !(await requestApproval(`Delete workspace skill ${skillPath}?`))
+        )
+          throw Error("Declined");
+        const parent = await folder(root!, `Skills/${rawName}`);
+        await parent.removeEntry("SKILL.md");
+        return { deleted: skillPath };
+      }
+      const desc = String(args.description || "Custom skill");
+      const body = String(args.instructions || "").trim();
+      if (!body) throw Error("Provide skill instructions");
+      const md = formatSkillMarkdown(rawName, desc, body);
+      if (
+        !(await requestApproval(
+          `${action === "patch" ? "Update" : "Save"} skill ${skillPath}?\n${md.slice(0, 400)}`,
+        ))
+      )
+        throw Error("Declined");
+      await write(root!, skillPath, md, action === "patch");
+      return { saved: skillPath, verified: true };
+    }
+    if (name === "memory_save") {
+      if (!cloudRoot) throw Error("Persistent memory requires Cloud workspace");
+      const category = String(args.category || "general").slice(0, 40);
+      const key = String(args.key || "").slice(0, 80);
+      const value = String(args.value || "").slice(0, 1000);
+      if (!key || !value) throw Error("Provide memory key and value");
+      const res = await cloudFetch("/api/memory/save", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ category, key, value }),
+        signal,
+      });
+      if (!res.ok) throw Error(`Memory save failed (${res.status})`);
+      return res.json();
+    }
+    if (name === "memory_recall") {
+      if (!cloudRoot) return { memories: [] };
+      const query = String(args.query || "").slice(0, 1200);
+      const res = await cloudFetch("/api/memory/recall", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ query }),
+        signal,
+      });
+      if (!res.ok) throw Error(`Memory recall failed (${res.status})`);
+      return { memories: await res.json() };
+    }
+    if (name === "tool_manage") {
+      const action = String(args.action || "list");
+      if (action === "list") {
+        let entries;
+        try {
+          entries = await list(root!, "Tools");
+        } catch {
+          return { tools: [] };
+        }
+        const toolsOut: { name: string; description?: string; runtime?: string }[] = [];
+        for (const e of entries) {
+          if (e.kind === "file" && e.name.endsWith(".json")) {
+            try {
+              const meta = JSON.parse(
+                await textFile(await read(root!, `Tools/${e.name}`)),
+              );
+              toolsOut.push(meta);
+            } catch {
+              // Skip malformed manifest.
+            }
+          }
+        }
+        return { tools: toolsOut };
+      }
+      const rawName = String(args.name || "")
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9_-]/g, "-");
+      if (!rawName) throw Error("Provide a tool name");
+      const metaPath = `Tools/${rawName}.json`;
+      if (action === "delete") {
+        if (!(await requestApproval(`Delete custom tool ${rawName} from Tools/?`)))
+          throw Error("Declined");
+        const toolsDir = await folder(root!, "Tools");
+        await toolsDir.removeEntry(`${rawName}.json`).catch(() => {});
+        await toolsDir.removeEntry(`${rawName}.py`).catch(() => {});
+        await toolsDir.removeEntry(`${rawName}.js`).catch(() => {});
+        return { deleted: rawName };
+      }
+      const runtime = args.runtime === "node" ? "node" : "python";
+      const ext = runtime === "node" ? "js" : "py";
+      const scriptPath = `Tools/${rawName}.${ext}`;
+      const code = String(args.code || "").trim();
+      const desc = String(args.description || "Custom Artha OS tool").slice(0, 240);
+      if (!code) throw Error("Provide tool code");
+      if (
+        !(await requestApproval(
+          `${action === "patch" ? "Update" : "Create"} custom ${runtime} tool ${scriptPath}?\n${code.slice(0, 450)}`,
+        ))
+      )
+        throw Error("Declined");
+      const manifest = JSON.stringify(
+        { name: rawName, description: desc, runtime, entry: scriptPath },
+        null,
+        2,
+      );
+      const overwrite = action === "patch";
+      await write(root!, metaPath, manifest, overwrite);
+      await write(root!, scriptPath, code, overwrite);
+      return { saved: scriptPath, manifest: metaPath, runtime, verified: true };
+    }
+    if (name === "run_custom_tool") {
+      const rawName = String(args.name || "")
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9_-]/g, "-");
+      if (!rawName) throw Error("Provide a tool name");
+      const meta = JSON.parse(
+        await textFile(await read(root!, `Tools/${rawName}.json`)),
+      ) as { runtime: "python" | "node"; entry: string };
+      const code = await textFile(await read(root!, meta.entry));
+      if (
+        !(await requestApproval(
+          `Run custom ${meta.runtime} tool ${meta.entry}?`,
+        ))
+      )
+        throw Error("Declined");
+      if (cloudRoot) {
+        const b64 = btoa(unescape(encodeURIComponent(code)));
+        const argsB64 = btoa(
+          unescape(encodeURIComponent(String(args.argsJson || "{}"))),
+        );
+        const runner =
+          meta.runtime === "node"
+            ? `node -e "const fs=require('fs');process.env.ARTHA_TOOL_ARGS=Buffer.from('${argsB64}','base64').toString();eval(Buffer.from('${b64}','base64').toString())"`
+            : `python3 -c "import base64,os;os.environ['ARTHA_TOOL_ARGS']=base64.b64decode('${argsB64}').decode();exec(compile(base64.b64decode('${b64}').decode(),'${meta.entry}','exec'))"`;
+        const res = await cloudFetch("/api/tasks/start", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ command: runner, isDaemon: false }),
+          signal,
+        });
+        const data = await res.json();
+        if (!res.ok) throw Error(data?.detail || "Custom tool execution failed");
+        return data;
+      }
+      const cmd = (meta.runtime === "node" ? "node " : "python ") + meta.entry;
+      return execute(
+        root!,
+        "shell",
+        { command: cmd, files: [meta.entry] } as Args,
+        signal,
+        approvedFolders,
+      );
     }
     if (name === "build_app") {
       const { buildApp } = await import("./buildApp");

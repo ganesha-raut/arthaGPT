@@ -146,6 +146,37 @@ const specs = {
     "Delegate a focused sub-task (e.g. researcher, reviewer, coder, tester) to an isolated subagent and return its concise findings.",
     { role: str, task: str },
   ],
+  skill_manage: [
+    "Create, update, or delete a reusable workspace skill in Skills/<name>/SKILL.md (Hermes self-improving learning loop).",
+    {
+      action: { type: "string", enum: ["create", "patch", "delete"] },
+      name: str,
+      description: str,
+      instructions: str,
+    },
+  ],
+  memory_save: [
+    "Save a durable fact, user preference, or project convention to persistent Cloud memory across sessions.",
+    { category: str, key: str, value: str },
+  ],
+  memory_recall: [
+    "Recall relevant persistent facts and conventions from Cloud memory.",
+    { query: str },
+  ],
+  tool_manage: [
+    "Create, update, list, or delete custom reusable tools in the Artha OS Tools/ directory (Tools/<name>.json + script).",
+    {
+      action: { type: "string", enum: ["create", "patch", "list", "delete"] },
+      name: str,
+      description: str,
+      runtime: { type: "string", enum: ["python", "node"] },
+      code: str,
+    },
+  ],
+  run_custom_tool: [
+    "Execute a saved custom tool from Artha OS Tools/<name> with optional JSON arguments.",
+    { name: str, argsJson: str },
+  ],
 };
 export const tools = Object.entries(specs).map(
   ([name, [description, properties]]) => ({

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import os
+import re
 import signal
 import time
 import uuid
@@ -15,6 +16,34 @@ from pathlib import Path
 WORKSPACES_ROOT = Path(os.getenv("ARTHA_WORKSPACES_DIR", "/tmp/artha_workspaces"))
 MAX_TASKS_PER_OWNER = 12
 MAX_LOG_LINES = 250
+MAX_OUTPUT_CHARS = 12000
+
+_ANSI_RE = re.compile(r"\x1b\[[0-9;]*[a-zA-Z]|\x1b\][^\x07]*\x07")
+_BLOCKED_PATTERNS = [
+    re.compile(r"\brm\s+-[a-zA-Z]*r[a-zA-Z]*f?\s+/(?:\s|$|\*)"),
+    re.compile(r":\(\)\s*\{\s*:\|\s*:\s*&\s*\}\s*;"),
+    re.compile(r"\b(?:mkfs|shutdown|reboot|poweroff|halt)\b"),
+    re.compile(r"\bdd\s+if=/dev/(?:zero|random|urandom)\s+of=/dev/"),
+]
+
+
+def _strip_ansi(text: str) -> str:
+    return _ANSI_RE.sub("", text)
+
+
+def _clean_truncate(text: str, limit: int = MAX_OUTPUT_CHARS) -> str:
+    if len(text) <= limit:
+        return text
+    head = int(limit * 0.4)
+    tail = limit - head
+    omitted = len(text) - limit
+    return f"{text[:head]}\n\n... [{omitted} chars omitted] ...\n\n{text[-tail:]}"
+
+
+def _check_command_safety(cmd: str) -> None:
+    for rx in _BLOCKED_PATTERNS:
+        if rx.search(cmd):
+            raise ValueError("Blocked unsafe system command")
 
 
 @dataclass
@@ -65,7 +94,7 @@ def _serialize(task: TerminalTask, include_logs: bool = True) -> dict:
         "uptimeSec": round(time.time() - task.started_at, 2),
     }
     if include_logs:
-        data["logs"] = "\n".join(task.logs)
+        data["logs"] = _clean_truncate("\n".join(task.logs))
     return data
 
 
@@ -81,7 +110,7 @@ async def _pump_output(task: TerminalTask) -> None:
             line = await stream.readline()
             if not line:
                 break
-            text = line.decode("utf-8", errors="replace").rstrip("\r\n")
+            text = _strip_ansi(line.decode("utf-8", errors="replace").rstrip("\r\n"))
             task.logs.append(f"{prefix}{text}" if prefix else text)
 
     try:
@@ -124,6 +153,7 @@ async def start_task(
     cmd = (command or "").strip()
     if not cmd or len(cmd) > 2000:
         raise ValueError("Invalid command")
+    _check_command_safety(cmd)
     workdir = _safe_cwd(owner, cwd)
     _prune_owner_tasks(owner)
 
@@ -133,9 +163,12 @@ async def start_task(
         raise RuntimeError("Too many concurrent terminals running (max 6)")
 
     task_id = "term-" + uuid.uuid4().hex[:8]
+    base_path = os.environ.get("PATH", "/usr/local/bin:/usr/bin:/bin")
+    venv_bin = workdir / ".venv" / "bin"
     env = {
-        "PATH": os.environ.get("PATH", "/usr/local/bin:/usr/bin:/bin"),
+        "PATH": f"{venv_bin}:{base_path}" if venv_bin.is_dir() else base_path,
         "HOME": str(workdir),
+        "TERM": "xterm-256color",
         "LANG": "C.UTF-8",
         "PYTHONUNBUFFERED": "1",
     }
