@@ -14,7 +14,7 @@ export interface SkillDoc extends SkillMeta {
 const BUILTIN_SKILLS: Record<string, { description: string; instructions: string }> = {
   "systematic-debugging": {
     description:
-      "4-phase root cause debugging (Hermes): tight feedback loop, isolate cause, minimal fix, verify.",
+      "4-phase root cause debugging (Artha): tight feedback loop, isolate cause, minimal fix, verify.",
     instructions: [
       "# Systematic Debugging (4-Phase)",
       "Iron Law: NO FIXES WITHOUT ROOT CAUSE INVESTIGATION FIRST.",
@@ -26,7 +26,7 @@ const BUILTIN_SKILLS: Record<string, { description: string; instructions: string
   },
   "test-driven-development": {
     description:
-      "TDD (Hermes): enforce RED-GREEN-REFACTOR — write a failing test before production code.",
+      "TDD (Artha): enforce RED-GREEN-REFACTOR — write a failing test before production code.",
     instructions: [
       "# Test-Driven Development (TDD)",
       "Iron Law: NO PRODUCTION CODE WITHOUT A FAILING TEST FIRST.",
@@ -65,7 +65,7 @@ const BUILTIN_SKILLS: Record<string, { description: string; instructions: string
       "3. Explicitly flag gaps or unverified assumptions instead of guessing.",
     ].join("\n"),
   },
-  "hermes-learning": {
+  "artha-learning": {
     description:
       "Self-improving loop: save reusable workflows as Skills/<name>/SKILL.md via skill_manage and durable facts via memory_save.",
     instructions: [

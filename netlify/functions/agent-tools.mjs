@@ -147,7 +147,7 @@ const specs = {
     { role: str, task: str },
   ],
   skill_manage: [
-    "Create, update, or delete a reusable workspace skill in Skills/<name>/SKILL.md (Hermes self-improving learning loop).",
+    "Create, update, or delete a reusable workspace skill in Skills/<name>/SKILL.md (Artha self-improving learning loop).",
     {
       action: { type: "string", enum: ["create", "patch", "delete"] },
       name: str,
