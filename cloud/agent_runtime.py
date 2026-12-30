@@ -400,7 +400,8 @@ async def stream_agent(
     ltm = recall_long_term(owner, prompt, limit=5)
     stm_block = []
     if stm["active_project"]:
-        stm_block.append(f"Active project: {stm['active_project']}")
+        proj_files = _list_files(owner, stm["active_project"])
+        stm_block.append(f"Active project: {stm['active_project']} (files: {', '.join(proj_files[:10])})")
     if stm["edited_files"]:
         stm_block.append("Recently edited: " + ", ".join(stm["edited_files"][-8:]))
     if stm["last_summary"]:
@@ -409,9 +410,10 @@ async def stream_agent(
     sys_prompt = "\n".join(
         [
             "You are Artha, a reliable AI OS assistant (Gravitas + Hermes discipline).",
+            "CRITICAL: You HAVE full read/write access to the user's Cloud workspace via list_files, grep_files, read_file, write_file, and patch_file. NEVER say you lack filesystem access or ask the user to paste code from their project — ALWAYS call read_file and patch_file directly.",
             "Rules:",
             "- Be direct. Never narrate tool calls or invent outputs.",
-            "- For website/app requests: if an Active project exists and the user asks for changes, read_file and patch_file on the existing project instead of restarting from scratch.",
+            "- For website/app requests: if an Active project exists and the user asks for changes, call read_file on the active project file and patch_file to update it instead of restarting from scratch.",
             "- Use list_files / grep_files / read_file before patching.",
             "- For new websites, create Projects/<slug>/index.html (self-contained HTML/CSS/JS or React CDN) via write_file so the user gets a live preview URL.",
             "- Multiple start_task calls can run concurrently.",
@@ -423,9 +425,16 @@ async def stream_agent(
     if thinking:
         yield _sse("thinking", {"text": "Analyzing request & checking short/long-term memory…"})
 
+    clean_history = [
+        {"role": m["role"], "content": str(m.get("content") or "")}
+        for m in history[-8:]
+        if isinstance(m, dict)
+        and m.get("role") in ("user", "assistant")
+        and str(m.get("content") or "").strip()
+    ]
     messages: list[dict] = [
         {"role": "system", "content": sys_prompt},
-        *history[-8:],
+        *clean_history,
         {"role": "user", "content": prompt},
     ]
     trace: list[str] = []
@@ -536,11 +545,11 @@ async def stream_agent(
             stm["last_summary"] = ans[:240]
             stm["updated_at"] = time.time()
             if preview_url:
-                ans += f"\n\n**Live Preview:** {preview_url}"
+                ans += f"\n\n**Live Preview:** [{preview_url}]({preview_url})"
             yield _sse("answer", {"content": ans, "trace": trace, "previewUrl": preview_url})
             return
 
-        messages.append({"role": "assistant", "content": None, "tool_calls": calls})
+        messages.append({"role": "assistant", "content": "", "tool_calls": calls})
         for c in calls:
             fn = c["function"]["name"]
             if fn == "start_task":

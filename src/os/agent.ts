@@ -1449,7 +1449,7 @@ export async function runAgent(
   ]);
   const batchApprovedCommands = new Set<string>();
   async function observe(calls: Call[]): Promise<Answer | null> {
-    messages.push({ role: "assistant", content: null, tool_calls: calls });
+    messages.push({ role: "assistant", content: "", tool_calls: calls });
 
     // Pre-authorize workspace once if any call requires local/Cloud files
     if (calls.some((c) => !webTools.has(c.function.name))) {
