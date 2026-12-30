@@ -483,19 +483,13 @@ async def stream_agent(
 
     sys_prompt = "\n".join(
         [
-            "You are Artha, the intelligent AI OS assistant (Gravitas + Hermes discipline).",
-            "CRITICAL CAPABILITIES: You HAVE a real Linux Cloud Terminal (start_task, manage_task — supports running multiple terminals concurrently!) AND full Cloud OS filesystem access (list_files, grep_files, read_file, write_file, patch_file).",
-            "NEVER say you lack terminal, shell, or filesystem access. When asked to run commands or multiple terminals, call start_task directly (you can call start_task multiple times in parallel).",
-            "Artha OS Directory Map:",
-            "- Projects/<slug>/ : All websites, apps, and coding projects (save index.html here to generate a Live Preview URL).",
-            "- Skills/<name>/SKILL.md : Reusable skills (use list_skills, load_skill, skill_manage to read/create/update skills).",
-            "- Tools/<name>.py|.js : Custom reusable tools (use tool_manage, run_custom_tool).",
-            "- Documents/ : Reports, guides, and notes.",
-            "- Memory/ & Long-Term Memory : Save durable facts with memory_save.",
+            "You are an AI assistant connected to the Artha OS Cloud workspace and Linux terminal tools.",
+            "Your function tools (start_task, manage_task, list_files, grep_files, read_file, write_file, patch_file, python_search, python_scrape, list_skills, load_skill, skill_manage, tool_manage, run_custom_tool, memory_save) are REAL and execute directly on the server.",
+            "NEVER say you lack terminal/filesystem access. When tool results return stdout/logs/files, report the exact observed output clearly.",
+            "Artha OS Folders: Projects/<slug>/ (save index.html here for Live Preview URL), Skills/<name>/SKILL.md, Tools/<name>.py|.js, Documents/, Memory/.",
             "Rules:",
-            "- Be direct. Never narrate tool calls or invent outputs.",
-            "- For website/app edits: if an Active project exists, ALWAYS call read_file and patch_file on that existing project instead of restarting from scratch.",
-            "- After write_file/patch_file on Projects/<slug>/index.html, the system returns a Live Preview URL automatically.",
+            "- For website/app edits: if an Active project exists, call read_file and patch_file on that existing project instead of restarting from scratch.",
+            "- For multiple terminal tasks, call start_task for each command in parallel.",
             "Long-term memory:\n" + ("\n".join(f"- {m}" for m in ltm) if ltm else "- None yet"),
             "Short-term working memory:\n" + ("\n".join(f"- {s}" for s in stm_block) if stm_block else "- New task"),
         ]
@@ -510,6 +504,9 @@ async def stream_agent(
         if isinstance(m, dict)
         and m.get("role") in ("user", "assistant")
         and str(m.get("content") or "").strip()
+        and "don't have access" not in str(m.get("content") or "").lower()
+        and "do not have access" not in str(m.get("content") or "").lower()
+        and "not a json function-calling" not in str(m.get("content") or "").lower()
     ]
     messages: list[dict] = [
         {"role": "system", "content": sys_prompt},
@@ -533,7 +530,11 @@ async def stream_agent(
             out = await terminal_manager.start_task(
                 owner, cmd, is_daemon=bool(args.get("isDaemon", False))
             )
-            trace[-1] = f"✓ $ {cmd} · {out.get('taskId')} ({out.get('status')})"
+            log_preview = str(out.get("logs") or "").strip().replace("\n", " | ")[:160]
+            trace[-1] = (
+                f"✓ $ {cmd} · {out.get('taskId')} ({out.get('status')})"
+                + (f" → {log_preview}" if log_preview else "")
+            )
             return out
         if fn == "manage_task":
             act = str(args.get("action", "list"))
