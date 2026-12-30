@@ -693,6 +693,79 @@ export async function runAgent(
   const terminal = terminalSession(trace, reportStructured, signal);
   const task =
     context.messages.filter((m) => m.role === "user").at(-1)?.content || "";
+  const isCasual =
+    /^\s*(?:hi+|hello+|hey+|hlo+|namaste|namaskar|thanks?(?:\s+you)?|ok(?:ay)?|cool|nice|great|bye|kaise\s+ho|kasa\s+aahes|kay\s+chalay)\s*[!?.]*\s*$/i.test(
+      task,
+    ) ||
+    (task.trim().split(/\s+/).length <= 2 &&
+      task.trim().length < 18 &&
+      !/(?:build|create|fix|search|code|app|site|run|file|http)/i.test(task));
+
+  if (cloudRoot && (!workspace || workspace === cloudRoot) && !forceWeb) {
+    try {
+      const history = context.messages
+        .slice(1, -1)
+        .filter((m) => m.role === "user" || m.role === "assistant")
+        .slice(-8)
+        .map((m) => ({ role: m.role, content: m.content }));
+      const res = await cloudFetch("/api/agent/run", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          prompt: task,
+          history,
+          model,
+          thinking: thinking && !isCasual,
+          chatId: "cloud-session",
+        }),
+        signal,
+      });
+      if (res.ok && res.body) {
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+        let eventName = "";
+        let finalAnswer = "";
+        let finalTrace: string[] = [];
+        while (true) {
+          signal.throwIfAborted();
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split("\n");
+          buffer = lines.pop() || "";
+          for (const rawLine of lines) {
+            const line = rawLine.trim();
+            if (line.startsWith("event:")) {
+              eventName = line.slice(6).trim();
+            } else if (line.startsWith("data:")) {
+              const payload = JSON.parse(line.slice(5).trim());
+              if (eventName === "thinking" && payload.text) {
+                trace.push("Plan · " + payload.text);
+                await reportStructured(trace.join("\n"));
+              } else if (eventName === "terminal" && payload.command) {
+                trace.push("$ " + payload.command);
+                await reportStructured(trace.join("\n"));
+              } else if (eventName === "trace" && Array.isArray(payload.trace)) {
+                trace.splice(0, trace.length, ...payload.trace);
+                await reportStructured(trace.join("\n"));
+              } else if (eventName === "answer") {
+                finalAnswer = String(payload.content || "");
+                finalTrace = Array.isArray(payload.trace) ? payload.trace : trace;
+              }
+            }
+          }
+        }
+        if (finalAnswer) {
+          return { answer: finalAnswer, trace: finalTrace, sources: [] };
+        }
+      }
+    } catch (err) {
+      if ((err as Error).name === "AbortError") throw err;
+      // Fall back to client-side loop if backend SSE stream is unavailable.
+    }
+  }
+
   let requireChange = false,
     changed = false;
   let inventorySummary = "";
@@ -705,6 +778,7 @@ export async function runAgent(
   let root = workspace;
   let lastDraft = "";
   const budget = 24;
+  const effectiveThinking = thinking && !isCasual;
 
   async function executeWeb(
     name: string,
@@ -857,7 +931,7 @@ export async function runAgent(
         ...trace,
         step
           ? "Checking results and next steps…"
-          : thinking
+          : effectiveThinking
             ? "Thinking · requesting a plan…"
             : "Sending request…",
       ].join("\n"),
@@ -888,13 +962,13 @@ export async function runAgent(
         temperature,
         stream: gateway,
         agent: step < budget,
-        deep: thinking,
+        deep: effectiveThinking,
         fallbackOnLimit: true,
       }),
       signal,
     });
     const planRequest =
-      thinking && step === 0
+      effectiveThinking && step === 0
         ? requestPlan(model, task, signal).then(async (plan) => {
             if (plan) {
               trace.push("Plan · " + plan);

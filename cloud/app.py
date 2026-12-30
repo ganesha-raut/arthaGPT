@@ -1,6 +1,7 @@
 import asyncio
 import hashlib
 import logging
+import mimetypes
 import os
 import re
 import secrets
@@ -11,13 +12,19 @@ from pathlib import Path
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
 from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
+from fastapi.responses import (
+    FileResponse,
+    HTMLResponse,
+    JSONResponse,
+    Response,
+    StreamingResponse,
+)
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.exc import IntegrityError
 
-from . import github, tasks, terminal, terminal_manager, web_scraper
+from . import agent_runtime, github, tasks, terminal, terminal_manager, web_scraper
 from .bridge import AdapterResponse, packet
 from .storage import (
     DB,
@@ -572,6 +579,36 @@ async def api_web_scrape(data: dict, user=current_owner):
         )
     except Exception as exc:
         raise HTTPException(400, str(exc)) from exc
+
+
+@app.post("/api/agent/run")
+async def api_agent_run(data: dict, request: Request, user=current_owner):
+    throttle("agent:" + user, 30)
+    origin = ("https" if SECURE else "http") + "://" + request.headers.get("host", "")
+    stream = agent_runtime.stream_agent(
+        owner=user,
+        prompt=str(data.get("prompt", "")),
+        history=list(data.get("history") or []),
+        model=str(data.get("model") or "openai/gpt-oss-20b"),
+        chat_id=str(data.get("chatId") or "default"),
+        thinking=bool(data.get("thinking", False)),
+        origin=origin,
+    )
+    return StreamingResponse(stream, media_type="text/event-stream")
+
+
+@app.get("/preview/{owner_id}/{file_path:path}")
+def api_preview(owner_id: str, file_path: str):
+    clean_path = path_key(file_path)
+    if not clean_path.startswith("Projects/"):
+        raise HTTPException(403, "Only Projects/ files can be previewed")
+    with DB() as db:
+        entry = db.get(Entry, (owner_id, clean_path))
+        if not entry or entry.kind != "file":
+            raise HTTPException(404, "Preview file not found")
+        raw = load(entry)
+    mime, _ = mimetypes.guess_type(clean_path)
+    return Response(content=raw, media_type=mime or "application/octet-stream")
 
 
 app.mount("/assets", StaticFiles(directory=BASE / "dist/assets", check_dir=False))

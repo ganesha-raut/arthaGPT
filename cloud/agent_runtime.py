@@ -1,0 +1,572 @@
+"""Lightweight Hermes + Gravitas-inspired Python agent runtime for Artha Cloud."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import re
+import time
+from typing import Any, AsyncIterator
+
+import httpx
+from sqlalchemy import select, text
+
+from . import terminal_manager, web_scraper
+from .storage import DB, Entry, Recall, embedding, load, mutate, path_key
+
+# Short-term working memory per (owner, chat_id)
+_SHORT_TERM: dict[tuple[str, str], dict[str, Any]] = {}
+
+_CASUAL_RE = re.compile(
+    r"^\s*(?:hi+|hello+|hey+|hlo+|namaste|namaskar|good\s+(?:morning|afternoon|evening|night)|"
+    r"thanks?(?:\s+you)?|ok(?:ay)?|cool|nice|great|bye|kaise\s+ho|kasa\s+aahes|kay\s+chalay)\s*[!?.]*\s*$",
+    re.IGNORECASE,
+)
+
+
+def is_casual_greeting(prompt: str) -> bool:
+    text_clean = (prompt or "").strip()
+    if not text_clean:
+        return True
+    if _CASUAL_RE.match(text_clean):
+        return True
+    words = text_clean.split()
+    if len(words) <= 2 and not any(
+        k in text_clean.lower()
+        for k in ("build", "create", "fix", "search", "code", "app", "site", "run", "file", "http")
+    ):
+        return len(text_clean) < 18
+    return False
+
+
+def get_short_term(owner: str, chat_id: str) -> dict[str, Any]:
+    return _SHORT_TERM.setdefault(
+        (owner, chat_id or "default"),
+        {
+            "active_project": "",
+            "edited_files": [],
+            "todos": [],
+            "last_summary": "",
+            "updated_at": time.time(),
+        },
+    )
+
+
+def recall_long_term(owner: str, query: str, limit: int = 5) -> list[str]:
+    if not query.strip():
+        return []
+    with DB() as db:
+        if db.bind.dialect.name == "postgresql":
+            rows = db.scalars(
+                text(
+                    "SELECT name || ': ' || value FROM memories "
+                    "WHERE owner=:u AND (terms <=> CAST(:q AS vector)) < 0.72 "
+                    "ORDER BY terms <=> CAST(:q AS vector) LIMIT :lim"
+                ),
+                {"u": owner, "q": embedding(query), "lim": limit},
+            )
+            return list(rows)
+        rows = db.scalars(
+            select(Recall).where(Recall.owner == owner).limit(limit)
+        )
+        return [f"{r.name}: {r.value}" for r in rows]
+
+
+def _save_long_term(owner: str, category: str, key: str, value: str) -> dict:
+    name = f"{category}.{key}"
+    with DB.begin() as db:
+        db.merge(Recall(owner=owner, name=name, value=value[:240]))
+        db.flush()
+        if db.bind.dialect.name == "postgresql":
+            db.execute(
+                text(
+                    "UPDATE memories SET terms=CAST(:v AS vector) WHERE owner=:u AND name=:n"
+                ),
+                {"v": embedding(name + " " + value), "u": owner, "n": name},
+            )
+    return {"ok": True, "saved": name}
+
+
+def _list_files(owner: str, prefix: str = "") -> list[str]:
+    p = path_key(prefix) if prefix else ""
+    with DB() as db:
+        stmt = select(Entry).where(Entry.owner == owner)
+        if p:
+            stmt = stmt.where(Entry.path.startswith(p))
+        rows = db.scalars(stmt.limit(80))
+        return [r.path + ("/" if r.kind == "directory" else "") for r in rows]
+
+
+def _read_file(owner: str, path: str, offset: int = 1, limit: int = 120) -> dict:
+    p = path_key(path)
+    with DB() as db:
+        entry = db.get(Entry, (owner, p))
+        if not entry or entry.kind != "file":
+            return {"error": f"File not found: {p}"}
+        content = load(entry).decode("utf-8", errors="replace")
+    all_lines = content.splitlines()
+    start = max(1, offset)
+    end = min(len(all_lines), start + min(limit, 250) - 1)
+    sliced = [f"{i} | {all_lines[i - 1][:350]}" for i in range(start, end + 1)]
+    return {"path": p, "totalLines": len(all_lines), "lines": sliced}
+
+
+def _ensure_parents(owner: str, path: str) -> None:
+    parts = path.split("/")[:-1]
+    cur = ""
+    for part in parts:
+        cur = f"{cur}/{part}" if cur else part
+        with DB() as db:
+            exists = db.get(Entry, (owner, cur))
+        if not exists:
+            mutate(owner, cur, "mkdir", b"", None)
+
+
+def _write_file(owner: str, path: str, content: str) -> dict:
+    p = path_key(path)
+    _ensure_parents(owner, p)
+    data = content.encode("utf-8")
+    with DB() as db:
+        existing = db.get(Entry, (owner, p))
+        sha = existing.version if existing else None
+    op = "write" if sha else "create"
+    mutate(owner, p, op, data, sha)
+    return {"saved": p, "bytes": len(data), "verified": True}
+
+
+def _patch_file(owner: str, path: str, before: str, after: str) -> dict:
+    p = path_key(path)
+    with DB() as db:
+        entry = db.get(Entry, (owner, p))
+        if not entry or entry.kind != "file":
+            return {"error": f"File not found: {p}"}
+        sha = entry.version
+        text_val = load(entry).decode("utf-8", errors="replace")
+    if text_val.count(before) != 1:
+        return {"error": "Expected one exact match for before text"}
+    updated = text_val.replace(before, after, 1)
+    mutate(owner, p, "write", updated.encode("utf-8"), sha)
+    return {"edited": p, "verified": True}
+
+
+def _grep_files(owner: str, pattern: str, prefix: str = "") -> dict:
+    rx = re.compile(pattern, re.IGNORECASE)
+    p = path_key(prefix) if prefix else ""
+    hits: list[str] = []
+    with DB() as db:
+        stmt = select(Entry).where(Entry.owner == owner, Entry.kind == "file")
+        if p:
+            stmt = stmt.where(Entry.path.startswith(p))
+        for entry in db.scalars(stmt.limit(120)):
+            try:
+                content = load(entry).decode("utf-8", errors="replace")
+            except Exception:
+                continue
+            for idx, line in enumerate(content.splitlines(), 1):
+                if rx.search(line):
+                    hits.append(f"{entry.path}:{idx}: {line[:180]}")
+                    if len(hits) >= 25:
+                        return {"hits": hits, "limited": True}
+    return {"hits": hits, "limited": False}
+
+
+BACKEND_TOOLS = [
+    {
+        "type": "function",
+        "function": {
+            "name": "list_files",
+            "description": "List files and folders in the user's Cloud workspace.",
+            "parameters": {
+                "type": "object",
+                "properties": {"prefix": {"type": "string"}},
+                "required": [],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "grep_files",
+            "description": "Search regex/text across workspace files without reading every folder.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "pattern": {"type": "string"},
+                    "prefix": {"type": "string"},
+                },
+                "required": ["pattern"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "read_file",
+            "description": "Read up to 250 lines from a workspace file.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string"},
+                    "offset": {"type": "integer"},
+                    "limit": {"type": "integer"},
+                },
+                "required": ["path"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "write_file",
+            "description": "Create or overwrite a workspace file (e.g. Projects/my-app/index.html).",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string"},
+                    "content": {"type": "string"},
+                },
+                "required": ["path", "content"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "patch_file",
+            "description": "Replace one exact unique substring in an existing workspace file.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string"},
+                    "before": {"type": "string"},
+                    "after": {"type": "string"},
+                },
+                "required": ["path", "before", "after"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "start_task",
+            "description": "Run a shell/Python/Node command or background server in Cloud terminal.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "command": {"type": "string"},
+                    "isDaemon": {"type": "boolean"},
+                },
+                "required": ["command"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "manage_task",
+            "description": "List, check logs, or kill running Cloud terminals.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "action": {"type": "string", "enum": ["list", "status", "kill"]},
+                    "taskId": {"type": "string"},
+                },
+                "required": ["action"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "python_search",
+            "description": "Search public web using Python DuckDuckGo scraper.",
+            "parameters": {
+                "type": "object",
+                "properties": {"query": {"type": "string"}},
+                "required": ["query"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "python_scrape",
+            "description": "Scrape clean text, headings, and links from a public HTTPS URL.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "url": {"type": "string"},
+                    "selector": {"type": "string"},
+                },
+                "required": ["url"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "memory_save",
+            "description": "Save a durable user preference or project convention to long-term memory.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "category": {"type": "string"},
+                    "key": {"type": "string"},
+                    "value": {"type": "string"},
+                },
+                "required": ["category", "key", "value"],
+            },
+        },
+    },
+]
+
+
+async def _call_llm(
+    messages: list[dict],
+    model: str,
+    use_tools: bool,
+    temperature: float = 0.2,
+) -> dict:
+    groq_key = os.getenv("GROQ_API_KEY", "").strip()
+    artha_key = os.getenv("ARTHA_API_KEY", "").strip()
+    use_gateway = bool(artha_key) and not model.startswith("openai/gpt-oss-")
+    url = (
+        "https://api.ganesharaut.in/v1/chat/completions"
+        if use_gateway
+        else "https://api.groq.com/openai/v1/chat/completions"
+    )
+    token = artha_key if use_gateway else groq_key
+    if not token:
+        raise RuntimeError("Provider API key is not configured on server")
+
+    payload: dict[str, Any] = {
+        "model": model if use_gateway else "openai/gpt-oss-20b",
+        "messages": messages,
+        "temperature": temperature,
+        "stream": False,
+    }
+    if use_tools:
+        payload["tools"] = BACKEND_TOOLS
+        payload["tool_choice"] = "auto"
+
+    async with httpx.AsyncClient(timeout=45.0) as client:
+        r = await client.post(
+            url,
+            headers={
+                "Authorization": f"Bearer {token}",
+                "Content-Type": "application/json",
+            },
+            json=payload,
+        )
+        r.raise_for_status()
+        return r.json()
+
+
+def _sse(event: str, data: Any) -> str:
+    return f"event: {event}\ndata: {json.dumps(data)}\n\n"
+
+
+async def stream_agent(
+    owner: str,
+    prompt: str,
+    history: list[dict],
+    model: str = "openai/gpt-oss-20b",
+    chat_id: str = "default",
+    thinking: bool = False,
+    origin: str = "",
+) -> AsyncIterator[str]:
+    stm = get_short_term(owner, chat_id)
+
+    # 1. Smart Intent Gate: no planning or tools for casual greetings!
+    if is_casual_greeting(prompt):
+        ltm = recall_long_term(owner, prompt, limit=3)
+        sys_msg = (
+            "You are Artha, a direct and helpful AI assistant. "
+            "Reply naturally and concisely to the user's greeting without running tools or planning."
+        )
+        if ltm:
+            sys_msg += "\nLong-term memory:\n" + "\n".join(f"- {m}" for m in ltm)
+        msgs = [{"role": "system", "content": sys_msg}, *history[-6:], {"role": "user", "content": prompt}]
+        try:
+            res = await _call_llm(msgs, model, use_tools=False, temperature=0.5)
+            ans = res["choices"][0]["message"]["content"]
+        except Exception as exc:
+            ans = f"Error: {exc}"
+        yield _sse("answer", {"content": ans, "trace": [], "previewUrl": ""})
+        return
+
+    # 2. Auto-inject Long-Term + Short-Term Memory
+    ltm = recall_long_term(owner, prompt, limit=5)
+    stm_block = []
+    if stm["active_project"]:
+        stm_block.append(f"Active project: {stm['active_project']}")
+    if stm["edited_files"]:
+        stm_block.append("Recently edited: " + ", ".join(stm["edited_files"][-8:]))
+    if stm["last_summary"]:
+        stm_block.append("Previous step summary: " + stm["last_summary"])
+
+    sys_prompt = "\n".join(
+        [
+            "You are Artha, a reliable AI OS assistant (Gravitas + Hermes discipline).",
+            "Rules:",
+            "- Be direct. Never narrate tool calls or invent outputs.",
+            "- For website/app requests: if an Active project exists and the user asks for changes, read_file and patch_file on the existing project instead of restarting from scratch.",
+            "- Use list_files / grep_files / read_file before patching.",
+            "- For new websites, create Projects/<slug>/index.html (self-contained HTML/CSS/JS or React CDN) via write_file so the user gets a live preview URL.",
+            "- Multiple start_task calls can run concurrently.",
+            "Long-term memory:\n" + ("\n".join(f"- {m}" for m in ltm) if ltm else "- None yet"),
+            "Short-term working memory:\n" + ("\n".join(f"- {s}" for s in stm_block) if stm_block else "- New task"),
+        ]
+    )
+
+    if thinking:
+        yield _sse("thinking", {"text": "Analyzing request & checking short/long-term memory…"})
+
+    messages: list[dict] = [
+        {"role": "system", "content": sys_prompt},
+        *history[-8:],
+        {"role": "user", "content": prompt},
+    ]
+    trace: list[str] = []
+    preview_url = ""
+
+    async def exec_tool(call: dict) -> dict:
+        nonlocal preview_url
+        fn = call["function"]["name"]
+        try:
+            args = json.loads(call["function"].get("arguments") or "{}")
+        except json.JSONDecodeError:
+            args = {}
+
+        if fn == "start_task":
+            cmd = str(args.get("command", ""))
+            trace.append(f"$ {cmd}")
+            out = await terminal_manager.start_task(
+                owner, cmd, is_daemon=bool(args.get("isDaemon", False))
+            )
+            trace[-1] = f"✓ $ {cmd} · {out.get('taskId')} ({out.get('status')})"
+            return out
+        if fn == "manage_task":
+            act = str(args.get("action", "list"))
+            tid = str(args.get("taskId", ""))
+            if act == "list":
+                out = {"tasks": terminal_manager.list_tasks(owner)}
+            elif act == "status":
+                out = terminal_manager.get_task_status(owner, tid)
+            elif act == "kill":
+                out = await terminal_manager.kill_task(owner, tid)
+            else:
+                out = {"error": "Unsupported action"}
+            trace.append(f"✓ manage_task {act} {tid}".strip())
+            return out
+        if fn == "list_files":
+            out = {"files": _list_files(owner, str(args.get("prefix", "")))}
+            trace.append(f"✓ list_files ({len(out['files'])} items)")
+            return out
+        if fn == "grep_files":
+            out = _grep_files(owner, str(args.get("pattern", "")), str(args.get("prefix", "")))
+            trace.append(f"✓ grep_files ({len(out.get('hits', []))} matches)")
+            return out
+        if fn == "read_file":
+            out = _read_file(
+                owner,
+                str(args.get("path", "")),
+                int(args.get("offset", 1) or 1),
+                int(args.get("limit", 120) or 120),
+            )
+            trace.append(f"✓ read_file {args.get('path', '')}")
+            return out
+        if fn in ("write_file", "patch_file"):
+            p = str(args.get("path", ""))
+            out = (
+                _write_file(owner, p, str(args.get("content", "")))
+                if fn == "write_file"
+                else _patch_file(owner, p, str(args.get("before", "")), str(args.get("after", "")))
+            )
+            if out.get("verified"):
+                if p not in stm["edited_files"]:
+                    stm["edited_files"].append(p)
+                if p.startswith("Projects/"):
+                    parts = p.split("/")
+                    if len(parts) >= 2:
+                        stm["active_project"] = f"{parts[0]}/{parts[1]}"
+                    if p.endswith(".html"):
+                        preview_url = f"{origin}/preview/{owner}/{p}"
+            trace.append(f"✓ {fn} {p}")
+            return out
+        if fn == "python_search":
+            out = await web_scraper.web_search_py(str(args.get("query", "")))
+            trace.append(f"✓ python_search ({out.get('count', 0)} results)")
+            return out
+        if fn == "python_scrape":
+            out = await web_scraper.scrape_page_py(
+                str(args.get("url", "")), selector=str(args.get("selector", ""))
+            )
+            trace.append(f"✓ python_scrape {args.get('url', '')[:60]}")
+            return out
+        if fn == "memory_save":
+            out = _save_long_term(
+                owner,
+                str(args.get("category", "general")),
+                str(args.get("key", "note")),
+                str(args.get("value", "")),
+            )
+            trace.append(f"✓ memory_save {args.get('key', '')}")
+            return out
+        return {"error": f"Unknown tool: {fn}"}
+
+    for _step in range(12):
+        try:
+            res = await _call_llm(messages, model, use_tools=True)
+        except Exception as exc:
+            yield _sse(
+                "answer",
+                {
+                    "content": f"Model request paused ({exc}). Check Activity for completed steps.",
+                    "trace": trace,
+                    "previewUrl": preview_url,
+                },
+            )
+            return
+        msg = res["choices"][0]["message"]
+        calls = msg.get("tool_calls") or []
+        if not calls:
+            ans = msg.get("content") or ""
+            stm["last_summary"] = ans[:240]
+            stm["updated_at"] = time.time()
+            if preview_url:
+                ans += f"\n\n**Live Preview:** {preview_url}"
+            yield _sse("answer", {"content": ans, "trace": trace, "previewUrl": preview_url})
+            return
+
+        messages.append({"role": "assistant", "content": None, "tool_calls": calls})
+        for c in calls:
+            fn = c["function"]["name"]
+            if fn == "start_task":
+                try:
+                    cmd = json.loads(c["function"].get("arguments") or "{}").get("command", "")
+                except Exception:
+                    cmd = ""
+                yield _sse("terminal", {"command": cmd, "status": "running"})
+
+        results = await asyncio.gather(*(exec_tool(c) for c in calls), return_exceptions=True)
+        yield _sse("trace", {"trace": trace, "previewUrl": preview_url})
+        for c, out in zip(calls, results):
+            payload = {"error": str(out)} if isinstance(out, Exception) else out
+            messages.append(
+                {
+                    "role": "tool",
+                    "tool_call_id": c["id"],
+                    "content": json.dumps(payload)[:3500],
+                }
+            )
+
+    yield _sse(
+        "answer",
+        {
+            "content": "Step budget reached. Check Activity for completed steps.",
+            "trace": trace,
+            "previewUrl": preview_url,
+        },
+    )
