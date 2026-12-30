@@ -319,7 +319,81 @@ BACKEND_TOOLS = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "list_skills",
+            "description": "List all built-in and workspace Skills/ (SKILL.md) available in Artha OS.",
+            "parameters": {"type": "object", "properties": {}, "required": []},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "load_skill",
+            "description": "Load full instructions for a skill from built-in catalog or Skills/<name>/SKILL.md.",
+            "parameters": {
+                "type": "object",
+                "properties": {"name": {"type": "string"}},
+                "required": ["name"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "skill_manage",
+            "description": "Create or update a reusable skill in Artha OS Skills/<name>/SKILL.md.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string"},
+                    "description": {"type": "string"},
+                    "instructions": {"type": "string"},
+                },
+                "required": ["name", "description", "instructions"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "tool_manage",
+            "description": "Create, update, or list custom Python/Node tools in Artha OS Tools/ folder.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "action": {"type": "string", "enum": ["create", "list"]},
+                    "name": {"type": "string"},
+                    "description": {"type": "string"},
+                    "runtime": {"type": "string", "enum": ["python", "node"]},
+                    "code": {"type": "string"},
+                },
+                "required": ["action"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "run_custom_tool",
+            "description": "Execute a saved custom tool from Artha OS Tools/<name> in Cloud terminal.",
+            "parameters": {
+                "type": "object",
+                "properties": {"name": {"type": "string"}},
+                "required": ["name"],
+            },
+        },
+    },
 ]
+
+_BUILTIN_SKILLS = {
+    "sdlc-app-dev": "Plan with clear steps, create/patch files in Projects/<slug>/, verify HTML/syntax, and share Live Preview URL.",
+    "systematic-debugging": "4-phase root cause debugging: reproduce with a tight command, inspect file:line, apply minimal patch, re-verify.",
+    "test-driven-development": "RED-GREEN-REFACTOR: write failing test first, run via start_task, implement minimal fix, verify green.",
+    "web-scraping": "Use python_search then python_scrape on public HTTPS URLs; cross-check facts across sources.",
+    "artha-learning": "Save reusable workflows to Skills/<name>/SKILL.md via skill_manage and user preferences via memory_save.",
+}
 
 
 async def _call_llm(
@@ -409,21 +483,26 @@ async def stream_agent(
 
     sys_prompt = "\n".join(
         [
-            "You are Artha, a reliable AI OS assistant (Gravitas + Hermes discipline).",
-            "CRITICAL: You HAVE full read/write access to the user's Cloud workspace via list_files, grep_files, read_file, write_file, and patch_file. NEVER say you lack filesystem access or ask the user to paste code from their project — ALWAYS call read_file and patch_file directly.",
+            "You are Artha, the intelligent AI OS assistant (Gravitas + Hermes discipline).",
+            "CRITICAL CAPABILITIES: You HAVE a real Linux Cloud Terminal (start_task, manage_task — supports running multiple terminals concurrently!) AND full Cloud OS filesystem access (list_files, grep_files, read_file, write_file, patch_file).",
+            "NEVER say you lack terminal, shell, or filesystem access. When asked to run commands or multiple terminals, call start_task directly (you can call start_task multiple times in parallel).",
+            "Artha OS Directory Map:",
+            "- Projects/<slug>/ : All websites, apps, and coding projects (save index.html here to generate a Live Preview URL).",
+            "- Skills/<name>/SKILL.md : Reusable skills (use list_skills, load_skill, skill_manage to read/create/update skills).",
+            "- Tools/<name>.py|.js : Custom reusable tools (use tool_manage, run_custom_tool).",
+            "- Documents/ : Reports, guides, and notes.",
+            "- Memory/ & Long-Term Memory : Save durable facts with memory_save.",
             "Rules:",
             "- Be direct. Never narrate tool calls or invent outputs.",
-            "- For website/app requests: if an Active project exists and the user asks for changes, call read_file on the active project file and patch_file to update it instead of restarting from scratch.",
-            "- Use list_files / grep_files / read_file before patching.",
-            "- For new websites, create Projects/<slug>/index.html (self-contained HTML/CSS/JS or React CDN) via write_file so the user gets a live preview URL.",
-            "- Multiple start_task calls can run concurrently.",
+            "- For website/app edits: if an Active project exists, ALWAYS call read_file and patch_file on that existing project instead of restarting from scratch.",
+            "- After write_file/patch_file on Projects/<slug>/index.html, the system returns a Live Preview URL automatically.",
             "Long-term memory:\n" + ("\n".join(f"- {m}" for m in ltm) if ltm else "- None yet"),
             "Short-term working memory:\n" + ("\n".join(f"- {s}" for s in stm_block) if stm_block else "- New task"),
         ]
     )
 
     if thinking:
-        yield _sse("thinking", {"text": "Analyzing request & checking short/long-term memory…"})
+        yield _sse("thinking", {"text": "Analyzing request & checking Artha OS workspace + memory…"})
 
     clean_history = [
         {"role": m["role"], "content": str(m.get("content") or "")}
@@ -501,7 +580,8 @@ async def stream_agent(
                     if len(parts) >= 2:
                         stm["active_project"] = f"{parts[0]}/{parts[1]}"
                     if p.endswith(".html"):
-                        preview_url = f"{origin}/preview/{owner}/{p}"
+                        preview_url = f"{origin}/preview/{owner}/{p}?v={int(time.time())}"
+                        out["previewUrl"] = preview_url
             trace.append(f"✓ {fn} {p}")
             return out
         if fn == "python_search":
@@ -522,6 +602,61 @@ async def stream_agent(
                 str(args.get("value", "")),
             )
             trace.append(f"✓ memory_save {args.get('key', '')}")
+            return out
+        if fn == "list_skills":
+            ws_skills = [f for f in _list_files(owner, "Skills/") if f.endswith("SKILL.md")]
+            trace.append("✓ list_skills")
+            return {"builtin": list(_BUILTIN_SKILLS.keys()), "workspace": ws_skills}
+        if fn == "load_skill":
+            sname = str(args.get("name", "")).strip()
+            ws = _read_file(owner, f"Skills/{sname}/SKILL.md", 1, 200)
+            if not ws.get("error"):
+                trace.append(f"✓ load_skill Skills/{sname}/SKILL.md")
+                return ws
+            if sname in _BUILTIN_SKILLS:
+                trace.append(f"✓ load_skill {sname}")
+                return {"name": sname, "instructions": _BUILTIN_SKILLS[sname]}
+            return {"error": f"Skill not found: {sname}"}
+        if fn == "skill_manage":
+            sname = re.sub(r"[^a-z0-9_-]", "-", str(args.get("name", "")).strip().lower())
+            desc = str(args.get("description", "Artha OS skill")).replace('"', "'")
+            body = str(args.get("instructions", "")).strip()
+            md = f'---\nname: {sname}\ndescription: "{desc}"\n---\n\n{body}\n'
+            out = _write_file(owner, f"Skills/{sname}/SKILL.md", md)
+            trace.append(f"✓ skill_manage Skills/{sname}/SKILL.md")
+            return out
+        if fn == "tool_manage":
+            act = str(args.get("action", "list"))
+            if act == "list":
+                tfiles = [f for f in _list_files(owner, "Tools/") if f.endswith(".json")]
+                trace.append(f"✓ tool_manage list ({len(tfiles)})")
+                return {"tools": tfiles}
+            tname = re.sub(r"[^a-z0-9_-]", "-", str(args.get("name", "")).strip().lower())
+            rt = "node" if args.get("runtime") == "node" else "python"
+            ext = "js" if rt == "node" else "py"
+            entry = f"Tools/{tname}.{ext}"
+            manifest = json.dumps({"name": tname, "description": str(args.get("description", "")), "runtime": rt, "entry": entry}, indent=2)
+            _write_file(owner, f"Tools/{tname}.json", manifest)
+            out = _write_file(owner, entry, str(args.get("code", "")))
+            trace.append(f"✓ tool_manage {entry}")
+            return out
+        if fn == "run_custom_tool":
+            tname = re.sub(r"[^a-z0-9_-]", "-", str(args.get("name", "")).strip().lower())
+            meta_raw = _read_file(owner, f"Tools/{tname}.json", 1, 50)
+            if meta_raw.get("error"):
+                return meta_raw
+            meta = json.loads("\n".join(ln.split(" | ", 1)[1] for ln in meta_raw["lines"]))
+            code_raw = _read_file(owner, meta["entry"], 1, 250)
+            code = "\n".join(ln.split(" | ", 1)[1] for ln in code_raw.get("lines", []))
+            import base64
+            b64 = base64.b64encode(code.encode()).decode()
+            cmd = (
+                f"node -e \"eval(Buffer.from('{b64}','base64').toString())\""
+                if meta["runtime"] == "node"
+                else f"python3 -c \"import base64;exec(base64.b64decode('{b64}').decode())\""
+            )
+            out = await terminal_manager.start_task(owner, cmd)
+            trace.append(f"✓ run_custom_tool {tname} ({out.get('status')})")
             return out
         return {"error": f"Unknown tool: {fn}"}
 

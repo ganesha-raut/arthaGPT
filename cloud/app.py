@@ -597,6 +597,21 @@ async def api_agent_run(data: dict, request: Request, user=current_owner):
     return StreamingResponse(stream, media_type="text/event-stream")
 
 
+_PREVIEW_MIME = {
+    ".html": "text/html; charset=utf-8",
+    ".htm": "text/html; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".js": "application/javascript; charset=utf-8",
+    ".mjs": "application/javascript; charset=utf-8",
+    ".json": "application/json; charset=utf-8",
+    ".svg": "image/svg+xml",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".webp": "image/webp",
+}
+
+
 @app.get("/preview/{owner_id}/{file_path:path}")
 def api_preview(owner_id: str, file_path: str):
     clean_path = path_key(file_path)
@@ -607,8 +622,13 @@ def api_preview(owner_id: str, file_path: str):
         if not entry or entry.kind != "file":
             raise HTTPException(404, "Preview file not found")
         raw = load(entry)
-    mime, _ = mimetypes.guess_type(clean_path)
-    return Response(content=raw, media_type=mime or "application/octet-stream")
+    ext = "." + clean_path.rsplit(".", 1)[-1].lower() if "." in clean_path else ""
+    mime = _PREVIEW_MIME.get(ext) or mimetypes.guess_type(clean_path)[0] or "text/html; charset=utf-8"
+    return Response(
+        content=raw,
+        media_type=mime,
+        headers={"Cache-Control": "no-store, max-age=0"},
+    )
 
 
 app.mount("/assets", StaticFiles(directory=BASE / "dist/assets", check_dir=False))
