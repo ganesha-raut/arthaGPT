@@ -88,23 +88,50 @@ def _save_long_term(owner: str, category: str, key: str, value: str) -> dict:
     return {"ok": True, "saved": name}
 
 
+def _disk_path(owner: str, rel: str):
+    base = terminal_manager._owner_dir(owner).resolve()
+    target = (base / rel).resolve() if rel else base
+    if target != base and base not in target.parents:
+        raise ValueError("Invalid workspace path")
+    return target
+
+
 def _list_files(owner: str, prefix: str = "") -> list[str]:
     p = path_key(prefix) if prefix else ""
+    seen: set[str] = set()
     with DB() as db:
         stmt = select(Entry).where(Entry.owner == owner)
         if p:
             stmt = stmt.where(Entry.path.startswith(p))
-        rows = db.scalars(stmt.limit(80))
-        return [r.path + ("/" if r.kind == "directory" else "") for r in rows]
+        for r in db.scalars(stmt.limit(100)):
+            seen.add(r.path + ("/" if r.kind == "directory" else ""))
+    # Also include real files created on disk by terminal commands
+    base = terminal_manager._owner_dir(owner).resolve()
+    start_dir = _disk_path(owner, p) if p else base
+    if start_dir.is_dir():
+        for item in sorted(start_dir.rglob("*"))[:100]:
+            rel = item.relative_to(base).as_posix()
+            if any(part in ("node_modules", ".venv", ".git", "__pycache__") for part in item.parts):
+                continue
+            seen.add(rel + ("/" if item.is_dir() else ""))
+    return sorted(seen)[:120]
 
 
 def _read_file(owner: str, path: str, offset: int = 1, limit: int = 120) -> dict:
     p = path_key(path)
-    with DB() as db:
-        entry = db.get(Entry, (owner, p))
-        if not entry or entry.kind != "file":
-            return {"error": f"File not found: {p}"}
-        content = load(entry).decode("utf-8", errors="replace")
+    content: str | None = None
+    disk_file = _disk_path(owner, p)
+    if disk_file.is_file():
+        content = disk_file.read_text(encoding="utf-8", errors="replace")
+    else:
+        with DB() as db:
+            entry = db.get(Entry, (owner, p))
+            if entry and entry.kind == "file":
+                content = load(entry).decode("utf-8", errors="replace")
+                disk_file.parent.mkdir(parents=True, exist_ok=True)
+                disk_file.write_text(content, encoding="utf-8")
+    if content is None:
+        return {"error": f"File not found: {p}"}
     all_lines = content.splitlines()
     start = max(1, offset)
     end = min(len(all_lines), start + min(limit, 250) - 1)
@@ -127,6 +154,9 @@ def _write_file(owner: str, path: str, content: str) -> dict:
     p = path_key(path)
     _ensure_parents(owner, p)
     data = content.encode("utf-8")
+    disk_file = _disk_path(owner, p)
+    disk_file.parent.mkdir(parents=True, exist_ok=True)
+    disk_file.write_bytes(data)
     with DB() as db:
         existing = db.get(Entry, (owner, p))
         sha = existing.version if existing else None
@@ -137,16 +167,25 @@ def _write_file(owner: str, path: str, content: str) -> dict:
 
 def _patch_file(owner: str, path: str, before: str, after: str) -> dict:
     p = path_key(path)
+    disk_file = _disk_path(owner, p)
     with DB() as db:
         entry = db.get(Entry, (owner, p))
-        if not entry or entry.kind != "file":
+        if entry and entry.kind == "file":
+            sha = entry.version
+            text_val = load(entry).decode("utf-8", errors="replace")
+        elif disk_file.is_file():
+            sha = None
+            text_val = disk_file.read_text(encoding="utf-8", errors="replace")
+        else:
             return {"error": f"File not found: {p}"}
-        sha = entry.version
-        text_val = load(entry).decode("utf-8", errors="replace")
     if text_val.count(before) != 1:
         return {"error": "Expected one exact match for before text"}
     updated = text_val.replace(before, after, 1)
-    mutate(owner, p, "write", updated.encode("utf-8"), sha)
+    data = updated.encode("utf-8")
+    disk_file.parent.mkdir(parents=True, exist_ok=True)
+    disk_file.write_bytes(data)
+    _ensure_parents(owner, p)
+    mutate(owner, p, "write" if sha else "create", data, sha)
     return {"edited": p, "verified": True}
 
 
@@ -404,37 +443,46 @@ async def _call_llm(
 ) -> dict:
     groq_key = os.getenv("GROQ_API_KEY", "").strip()
     artha_key = os.getenv("ARTHA_API_KEY", "").strip()
-    use_gateway = bool(artha_key) and not model.startswith("openai/gpt-oss-")
-    url = (
-        "https://api.ganesharaut.in/v1/chat/completions"
-        if use_gateway
-        else "https://api.groq.com/openai/v1/chat/completions"
-    )
-    token = artha_key if use_gateway else groq_key
-    if not token:
+    # Groq reliably supports multi-turn tool calling; use it whenever available for tool loops
+    prefer_groq = bool(groq_key) and (use_tools or model.startswith("openai/gpt-oss-"))
+    if prefer_groq:
+        candidates = [
+            ("https://api.groq.com/openai/v1/chat/completions", groq_key, model if model.startswith("openai/gpt-oss-") else "openai/gpt-oss-120b"),
+            ("https://api.groq.com/openai/v1/chat/completions", groq_key, "openai/gpt-oss-20b"),
+        ]
+    elif artha_key:
+        candidates = [("https://api.ganesharaut.in/v1/chat/completions", artha_key, model)]
+    else:
         raise RuntimeError("Provider API key is not configured on server")
 
-    payload: dict[str, Any] = {
-        "model": model if use_gateway else "openai/gpt-oss-20b",
-        "messages": messages,
-        "temperature": temperature,
-        "stream": False,
-    }
-    if use_tools:
-        payload["tools"] = BACKEND_TOOLS
-        payload["tool_choice"] = "auto"
-
+    last_err: Exception | None = None
     async with httpx.AsyncClient(timeout=45.0) as client:
-        r = await client.post(
-            url,
-            headers={
-                "Authorization": f"Bearer {token}",
-                "Content-Type": "application/json",
-            },
-            json=payload,
-        )
-        r.raise_for_status()
-        return r.json()
+        for url, token, mdl in candidates:
+            payload: dict[str, Any] = {
+                "model": mdl,
+                "messages": messages,
+                "temperature": temperature,
+                "stream": False,
+            }
+            if use_tools:
+                payload["tools"] = BACKEND_TOOLS
+                payload["tool_choice"] = "auto"
+            r = await client.post(
+                url,
+                headers={
+                    "Authorization": f"Bearer {token}",
+                    "Content-Type": "application/json",
+                },
+                json=payload,
+            )
+            if r.status_code in (429, 503) and mdl != candidates[-1][2]:
+                continue
+            try:
+                r.raise_for_status()
+                return r.json()
+            except Exception as exc:
+                last_err = exc
+    raise last_err or RuntimeError("Model request failed")
 
 
 def _sse(event: str, data: Any) -> str:
@@ -475,7 +523,7 @@ async def stream_agent(
     stm_block = []
     if stm["active_project"]:
         proj_files = _list_files(owner, stm["active_project"])
-        stm_block.append(f"Active project: {stm['active_project']} (files: {', '.join(proj_files[:10])})")
+        stm_block.append(f"Active project: {stm['active_project']} (files: {', '.join(proj_files[:12])})")
     if stm["edited_files"]:
         stm_block.append("Recently edited: " + ", ".join(stm["edited_files"][-8:]))
     if stm["last_summary"]:
@@ -483,13 +531,15 @@ async def stream_agent(
 
     sys_prompt = "\n".join(
         [
-            "You are an AI assistant connected to the Artha OS Cloud workspace and Linux terminal tools.",
-            "Your function tools (start_task, manage_task, list_files, grep_files, read_file, write_file, patch_file, python_search, python_scrape, list_skills, load_skill, skill_manage, tool_manage, run_custom_tool, memory_save) are REAL and execute directly on the server.",
-            "NEVER say you lack terminal/filesystem access. When tool results return stdout/logs/files, report the exact observed output clearly.",
-            "Artha OS Folders: Projects/<slug>/ (save index.html here for Live Preview URL), Skills/<name>/SKILL.md, Tools/<name>.py|.js, Documents/, Memory/.",
-            "Rules:",
-            "- For website/app edits: if an Active project exists, call read_file and patch_file on that existing project instead of restarting from scratch.",
-            "- For multiple terminal tasks, call start_task for each command in parallel.",
+            "You are Artha, a senior software engineer & AI OS assistant (Gravitas + Hermes discipline).",
+            "You have a REAL Linux Cloud Terminal (start_task, manage_task) and REAL multi-language workspace (list_files, grep_files, read_file, write_file, patch_file).",
+            "Files written via write_file/patch_file are saved to BOTH the Linux disk workspace and Artha OS Explorer, so start_task can execute Python, Node, TypeScript, etc. directly.",
+            "Artha OS Folders: Projects/<slug>/ (all apps & websites), Skills/<name>/SKILL.md, Tools/<name>.py|.js, Documents/, Memory/.",
+            "Software Engineering Rules:",
+            "- Build proper multi-file projects when appropriate (e.g., Projects/<slug>/src/App.jsx, src/styles.css, backend/main.py, index.html) instead of dumping everything into one inline HTML blob unless requested.",
+            "- For website/app edits: ALWAYS call read_file on the existing file first, then patch_file to apply targeted edits — NEVER restart from scratch or claim you lack file access.",
+            "- Use start_task to run/test Python, Node, or multiple concurrent terminals in parallel.",
+            "- After write_file/patch_file on Projects/<slug>/index.html, a Live Preview URL is generated automatically.",
             "Long-term memory:\n" + ("\n".join(f"- {m}" for m in ltm) if ltm else "- None yet"),
             "Short-term working memory:\n" + ("\n".join(f"- {s}" for s in stm_block) if stm_block else "- New task"),
         ]
