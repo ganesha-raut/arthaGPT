@@ -622,6 +622,13 @@ def api_preview(owner_id: str, file_path: str):
         if not entry or entry.kind != "file":
             raise HTTPException(404, "Preview file not found")
         raw = load(entry)
+        if clean_path.endswith("/index.html") and not clean_path.endswith("/dist/index.html"):
+            text_html = raw.decode("utf-8", errors="replace")
+            if 'type="module"' in text_html and "/src/" in text_html:
+                dist_path = clean_path[: -len("index.html")] + "dist/index.html"
+                dist_entry = db.get(Entry, (owner_id, dist_path))
+                if dist_entry and dist_entry.kind == "file":
+                    raw = load(dist_entry)
     ext = "." + clean_path.rsplit(".", 1)[-1].lower() if "." in clean_path else ""
     mime = _PREVIEW_MIME.get(ext) or mimetypes.guess_type(clean_path)[0] or "text/html; charset=utf-8"
     return Response(

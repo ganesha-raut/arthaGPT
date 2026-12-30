@@ -165,6 +165,32 @@ def _write_file(owner: str, path: str, content: str) -> dict:
     return {"saved": p, "bytes": len(data), "verified": True}
 
 
+def _sync_dist_to_db(owner: str) -> list[str]:
+    """Sync built Projects/*/dist/* artifacts from Linux disk to DB so /preview/... serves compiled bundles."""
+    base = terminal_manager._owner_dir(owner).resolve()
+    projects_dir = base / "Projects"
+    synced: list[str] = []
+    if not projects_dir.is_dir():
+        return synced
+    for dist_dir in projects_dir.glob("*/dist"):
+        if not dist_dir.is_dir():
+            continue
+        for item in sorted(dist_dir.rglob("*"))[:80]:
+            if not item.is_file():
+                continue
+            rel = item.relative_to(base).as_posix()
+            data = item.read_bytes()
+            if len(data) > 2_000_000:
+                continue
+            _ensure_parents(owner, rel)
+            with DB() as db:
+                existing = db.get(Entry, (owner, rel))
+                sha = existing.version if existing else None
+            mutate(owner, rel, "write" if sha else "create", data, sha)
+            synced.append(rel)
+    return synced
+
+
 def _patch_file(owner: str, path: str, before: str, after: str) -> dict:
     p = path_key(path)
     disk_file = _disk_path(owner, p)
@@ -584,9 +610,10 @@ async def stream_agent(
             "Artha OS Folders: Projects/<slug>/ (all apps & websites), Skills/<name>/SKILL.md, Tools/<name>.py|.js, Documents/, Memory/.",
             "Software Engineering Rules:",
             "- Build proper multi-file projects when appropriate (e.g., Projects/<slug>/src/App.jsx, src/styles.css, backend/main.py, index.html) instead of dumping everything into one inline HTML blob unless requested.",
-            "- For website/app edits: ALWAYS call read_file on the existing file first, then patch_file to apply targeted edits — NEVER restart from scratch or claim you lack file access.",
-            "- Use start_task to run/test Python, Node, or multiple concurrent terminals in parallel.",
-            "- After write_file/patch_file on Projects/<slug>/index.html, a Live Preview URL is generated automatically.",
+            "- For Live Preview of web projects: (a) for Vanilla HTML/CSS/JS, always use relative asset paths (`./style.css`, `./app.js`, NEVER `/style.css` or `/app.js`) in `Projects/<slug>/index.html`; (b) for React + Vite (`package.json` + `src/*.jsx`), set `base: './'` in `vite.config.js` and ALWAYS run `npm install && npm run build` via `start_task` so `Projects/<slug>/dist/index.html` is built and previewable — never leave an unbuilt `/src/main.jsx` as the Live Preview.",
+            "- For website/app edits: ALWAYS call read_file on the existing file first, then patch_file (with exact full-line matches) or write_file cleanly — NEVER restart from scratch or leave broken HTML tags.",
+            "- Use start_task to run/test Python, Node, Vite builds, or multiple concurrent terminals in parallel.",
+            "- After write_file/patch_file on Projects/<slug>/index.html or building Projects/<slug>/dist/index.html, a Live Preview URL is generated automatically.",
             "Long-term memory:\n" + ("\n".join(f"- {m}" for m in ltm) if ltm else "- None yet"),
             "Short-term working memory:\n" + ("\n".join(f"- {s}" for s in stm_block) if stm_block else "- New task"),
         ]
@@ -627,6 +654,11 @@ async def stream_agent(
             out = await terminal_manager.start_task(
                 owner, cmd, is_daemon=bool(args.get("isDaemon", False))
             )
+            synced = _sync_dist_to_db(owner)
+            for rel in synced:
+                if rel.endswith("/dist/index.html"):
+                    preview_url = f"{origin}/preview/{owner}/{rel}?v={int(time.time())}"
+                    out["previewUrl"] = preview_url
             log_preview = str(out.get("logs") or "").strip().replace("\n", " | ")[:160]
             trace[-1] = (
                 f"✓ $ {cmd} · {out.get('taskId')} ({out.get('status')})"
