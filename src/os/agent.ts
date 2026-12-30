@@ -696,10 +696,7 @@ export async function runAgent(
   const isCasual =
     /^\s*(?:hi+|hello+|hey+|hlo+|namaste|namaskar|thanks?(?:\s+you)?|ok(?:ay)?|cool|nice|great|bye|kaise\s+ho|kasa\s+aahes|kay\s+chalay)\s*[!?.]*\s*$/i.test(
       task,
-    ) ||
-    (task.trim().split(/\s+/).length <= 2 &&
-      task.trim().length < 18 &&
-      !/(?:build|create|fix|search|code|app|site|run|file|http)/i.test(task));
+    );
 
   if (cloudRoot && (!workspace || workspace === cloudRoot) && !forceWeb) {
     try {
@@ -727,6 +724,7 @@ export async function runAgent(
         let eventName = "";
         let finalAnswer = "";
         let finalTrace: string[] = [];
+        let streamError = "";
         while (true) {
           signal.throwIfAborted();
           const { done, value } = await reader.read();
@@ -749,6 +747,8 @@ export async function runAgent(
               } else if (eventName === "trace" && Array.isArray(payload.trace)) {
                 trace.splice(0, trace.length, ...payload.trace);
                 await reportStructured(trace.join("\n"));
+              } else if (eventName === "error" && payload.message) {
+                streamError = String(payload.message);
               } else if (eventName === "answer") {
                 finalAnswer = String(payload.content || "");
                 finalTrace = Array.isArray(payload.trace) ? payload.trace : trace;
@@ -758,6 +758,9 @@ export async function runAgent(
         }
         if (finalAnswer) {
           return { answer: finalAnswer, trace: finalTrace, sources: [] };
+        }
+        if (streamError) {
+          throw new Error(streamError);
         }
       }
     } catch (err) {
