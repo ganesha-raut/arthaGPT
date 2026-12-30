@@ -435,6 +435,34 @@ _BUILTIN_SKILLS = {
 }
 
 
+def _compact_messages_for_llm(messages: list[dict]) -> list[dict]:
+    """Keep system + recent turns intact while shrinking bulky older tool payloads to avoid TPM 429s."""
+    if len(messages) <= 8:
+        return messages
+    cutoff = len(messages) - 4
+    out: list[dict] = []
+    for idx, msg in enumerate(messages):
+        if idx == 0 or idx >= cutoff:
+            out.append(msg)
+            continue
+        role = msg.get("role")
+        if role == "tool":
+            content = str(msg.get("content") or "")
+            if len(content) > 600:
+                msg = {**msg, "content": content[:550] + "\n...[truncated]"}
+        elif role == "assistant" and msg.get("tool_calls"):
+            compact_calls = []
+            for tc in msg["tool_calls"]:
+                fn = tc.get("function") or {}
+                args = str(fn.get("arguments") or "")
+                if len(args) > 500:
+                    fn = {**fn, "arguments": args[:450] + "...\"}"}
+                compact_calls.append({**tc, "function": fn})
+            msg = {**msg, "tool_calls": compact_calls}
+        out.append(msg)
+    return out
+
+
 async def _call_llm(
     messages: list[dict],
     model: str,
@@ -444,44 +472,63 @@ async def _call_llm(
     groq_key = os.getenv("GROQ_API_KEY", "").strip()
     artha_key = os.getenv("ARTHA_API_KEY", "").strip()
     # Groq reliably supports multi-turn tool calling; use it whenever available for tool loops
-    prefer_groq = bool(groq_key) and (use_tools or model.startswith("openai/gpt-oss-"))
+    prefer_groq = bool(groq_key) and (use_tools or model.startswith(("openai/gpt-oss-", "qwen/")))
+    candidates: list[tuple[str, str, str]] = []
     if prefer_groq:
-        candidates = [
-            ("https://api.groq.com/openai/v1/chat/completions", groq_key, model if model.startswith("openai/gpt-oss-") else "openai/gpt-oss-120b"),
-            ("https://api.groq.com/openai/v1/chat/completions", groq_key, "openai/gpt-oss-20b"),
-        ]
+        primary = model if model.startswith(("openai/gpt-oss-", "qwen/")) else "openai/gpt-oss-120b"
+        seen: set[str] = set()
+        for mdl in (primary, "openai/gpt-oss-20b", "qwen/qwen3.8-27b"):
+            if mdl not in seen:
+                seen.add(mdl)
+                candidates.append(("https://api.groq.com/openai/v1/chat/completions", groq_key, mdl))
+        if not use_tools and artha_key:
+            candidates.append(("https://api.ganesharaut.in/v1/chat/completions", artha_key, "gemini-3.7-flash"))
     elif artha_key:
         candidates = [("https://api.ganesharaut.in/v1/chat/completions", artha_key, model)]
     else:
         raise RuntimeError("Provider API key is not configured on server")
 
+    compact_msgs = _compact_messages_for_llm(messages)
     last_err: Exception | None = None
     async with httpx.AsyncClient(timeout=45.0) as client:
-        for url, token, mdl in candidates:
-            payload: dict[str, Any] = {
-                "model": mdl,
-                "messages": messages,
-                "temperature": temperature,
-                "stream": False,
-            }
-            if use_tools:
-                payload["tools"] = BACKEND_TOOLS
-                payload["tool_choice"] = "auto"
-            r = await client.post(
-                url,
-                headers={
-                    "Authorization": f"Bearer {token}",
-                    "Content-Type": "application/json",
-                },
-                json=payload,
-            )
-            if r.status_code in (429, 503) and mdl != candidates[-1][2]:
-                continue
-            try:
-                r.raise_for_status()
-                return r.json()
-            except Exception as exc:
-                last_err = exc
+        for attempt in range(2):
+            retry_wait = 0.0
+            for url, token, mdl in candidates:
+                payload: dict[str, Any] = {
+                    "model": mdl,
+                    "messages": compact_msgs,
+                    "temperature": temperature,
+                    "stream": False,
+                }
+                if use_tools:
+                    payload["tools"] = BACKEND_TOOLS
+                    payload["tool_choice"] = "auto"
+                r = await client.post(
+                    url,
+                    headers={
+                        "Authorization": f"Bearer {token}",
+                        "Content-Type": "application/json",
+                    },
+                    json=payload,
+                )
+                if r.status_code in (429, 503):
+                    ra = r.headers.get("retry-after") or r.headers.get("Retry-After")
+                    try:
+                        retry_wait = max(retry_wait, min(float(ra), 8.0)) if ra else max(retry_wait, 2.5)
+                    except ValueError:
+                        retry_wait = max(retry_wait, 2.5)
+                    try:
+                        r.raise_for_status()
+                    except Exception as exc:
+                        last_err = exc
+                    continue
+                try:
+                    r.raise_for_status()
+                    return r.json()
+                except Exception as exc:
+                    last_err = exc
+            if attempt == 0 and retry_wait > 0:
+                await asyncio.sleep(retry_wait)
     raise last_err or RuntimeError("Model request failed")
 
 
